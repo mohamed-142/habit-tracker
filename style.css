@@ -242,7 +242,7 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
   background: var(--surface);
   -webkit-overflow-scrolling: touch;
 }
-.grid { border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .grid th, .grid td {
   border-bottom: 1px solid var(--border);
   border-inline-end: 1px solid var(--border);
@@ -301,6 +301,23 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
 .grid .barcol { min-width: 110px; padding: 0 10px; }
 .sum { font-size: 13px; }
 .sum small { color: var(--muted); font-size: 11px; }
+
+/* On a wide screen the Month grid uses the whole page instead of the phone-width column. */
+body[data-view="month"] main,
+body[data-view="month"] .topbar { max-width: 1900px; }
+
+@media (min-width: 900px) {
+  .grid .name { width: 200px; min-width: 200px; max-width: 200px; font-size: 14px; }
+  .daybtn { width: 100%; }
+  .dow { font-size: 11px; }
+}
+
+/* With a mouse the cells can be narrower, so a whole month fits without sideways scroll. */
+@media (min-width: 900px) and (pointer: fine) {
+  .grid .c { width: 34px; min-width: 34px; }
+  .grid .barcol { min-width: 90px; }
+  .hit .cb { width: 26px; height: 26px; }
+}
 
 /* ---------- year view ---------- */
 .year { display: flex; flex-direction: column; gap: 8px; }

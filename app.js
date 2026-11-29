@@ -343,6 +343,7 @@
       if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     }
+    document.body.dataset.view = state.view; // lets CSS widen the page for the Month grid
     $('#storageWarning').hidden = storageOk;
     if (state.view === 'month' && state.scrollMonth) {
       scrollGridToToday();
