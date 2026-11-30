@@ -11,8 +11,8 @@
   const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const DAY_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-  const THEMES = ['auto', 'light', 'dark'];
-  const THEME_LABEL = { auto: 'المظهر: تلقائي', light: 'المظهر: فاتح', dark: 'المظهر: داكن' };
+  const THEMES = ['light', 'dark'];
+  const THEME_LABEL = { light: 'المظهر: فاتح', dark: 'المظهر: داكن' };
 
   // In RTL "previous" sits on the right, so its arrow points right.
   const ICON_PREV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
@@ -105,7 +105,13 @@
 
   let ticks = cleanTicks(readJson(TICKS_KEY)) || {};
   let prefs = readJson(PREFS_KEY);
-  if (!prefs || typeof prefs !== 'object' || !THEMES.includes(prefs.theme)) prefs = { theme: 'auto' };
+  if (!prefs || typeof prefs !== 'object' || !THEMES.includes(prefs.theme)) {
+    // First visit: start from the device setting. After that only the button changes it.
+    let dark = false;
+    try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { /* ignore */ }
+    prefs = { theme: dark ? 'dark' : 'light' };
+    writeJson(PREFS_KEY, prefs);
+  }
   try {
     localStorage.setItem('habit-tracker:probe', '1');
     localStorage.removeItem('habit-tracker:probe');
@@ -354,8 +360,7 @@
   // ---------- theme ----------
   function applyTheme() {
     const root = document.documentElement;
-    if (prefs.theme === 'auto') delete root.dataset.theme;
-    else root.dataset.theme = prefs.theme;
+    root.dataset.theme = prefs.theme;
     $('#themeBtn').textContent = THEME_LABEL[prefs.theme];
     const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
     if (bg) $('meta[name="theme-color"]').setAttribute('content', bg);
@@ -488,8 +493,6 @@
     ticks = cleanTicks(readJson(TICKS_KEY)) || {};
     render();
   });
-
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
   applyTheme();
   render();

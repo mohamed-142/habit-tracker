@@ -7,6 +7,14 @@
   <meta name="description" content="متتبّع شخصي للعادات اليومية">
   <meta name="theme-color" content="#f6f5f1">
 
+  <script>
+    // Apply the saved theme before the first paint, so the page does not flash.
+    try {
+      var t = JSON.parse(localStorage.getItem('habit-tracker:prefs:v1') || '{}').theme;
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
