@@ -175,6 +175,190 @@
     return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${p}%"></i></div>`;
   };
 
+  // ---------- trend chart (the "pulse" under the Month grid and the Year list) ----------
+  // One line of completion % over time. Time runs right-to-left, same as the grid.
+  const charts = {}; // id -> geometry + points, used by the touch/hover readout
+  const UNIT_DAY = { one: 'يوم', two: 'يومين', many: 'أيام' };
+  const UNIT_WEEK = { one: 'أسبوع', two: 'أسبوعين', many: 'أسابيع' };
+  // "56%" wrapped in isolate marks so it keeps that order inside right-to-left text.
+  const pctText = (p) => `\u2066${p}%\u2069`;
+  const lastN = (k, u) => (k === 1 ? `آخر ${u.one}` : k === 2 ? `آخر ${u.two}` : `آخر ${k} ${u.many}`);
+
+  // Compare the last `w` points with the `w` before them. vals = [{done, due}].
+  function trendOf(vals, w) {
+    const n = vals.length;
+    const k = Math.min(w, Math.floor(n / 2));
+    if (k < 1) return null;
+    const share = (a) => {
+      let done = 0;
+      let due = 0;
+      for (const v of a) { done += v.done; due += v.due; }
+      return pct(done, due);
+    };
+    const recent = share(vals.slice(n - k));
+    const prev = share(vals.slice(n - 2 * k, n - k));
+    const diff = recent - prev;
+    return { k, recent, prev, dir: diff >= 5 ? 'up' : diff <= -5 ? 'down' : 'flat' };
+  }
+
+  function trendHtml(t, unit) {
+    if (!t) return '<p class="chart-sub">لسه مفيش بيانات كافية لمعرفة الاتجاه.</p>';
+    const badge = {
+      up: '<span class="trend trend-up">▲ في طلوع</span>',
+      down: '<span class="trend trend-down">▼ في نزول</span>',
+      flat: '<span class="trend">● ثابت</span>',
+    }[t.dir];
+    return `<p class="chart-sub">${badge} ${lastN(t.k, unit)}: <b dir="ltr">${t.recent}%</b> — قبلها: <b dir="ltr">${t.prev}%</b></p>`;
+  }
+
+  const chartWidth = () => clamp(Math.min(document.documentElement.clientWidth - 32, 760) - 26, 240, 734);
+
+  // pts = [{ p: 0..100, tip }] for the slots that already happened; slots = all slots
+  // on the x axis (so the line grows across the chart as time passes).
+  // pending = the last point is today and still in progress: it is drawn as a dashed
+  // step with a hollow dot, so an unfinished day does not look like a crash.
+  function chartHtml(id, title, pts, slots, ticks, trend, emptyText, pending) {
+    const head = `<h3 class="chart-title">${title}</h3>`;
+    if (!pts.length) {
+      delete charts[id];
+      return `<div class="chart-card">${head}<p class="chart-sub">${emptyText}</p></div>`;
+    }
+    const W = chartWidth();
+    const H = 190;
+    const padL = 12;
+    const padR = 40;
+    const padT = 22;
+    const padB = 26;
+    const iw = W - padL - padR;
+    const ih = H - padT - padB;
+    const x = (i) => padL + iw - (slots > 1 ? i / (slots - 1) : 0) * iw;
+    const y = (p) => padT + ih - (p / 100) * ih;
+    const f = (n) => n.toFixed(1);
+    charts[id] = { pts, slots, W, padL, iw, padT, ih };
+
+    const grid = [0, 50, 100].map((g) => `<line class="ch-grid" x1="${padL}" x2="${padL + iw}" y1="${f(y(g))}" y2="${f(y(g))}"/>
+      <text class="ch-axis" x="${padL + iw + 6}" y="${f(y(g) + 4)}">${g}%</text>`).join('');
+    const xLabels = ticks.map((t) => `<text class="ch-axis" text-anchor="middle" x="${f(x(t.i))}" y="${H - 8}">${t.label}</text>`).join('');
+
+    const last = pts.length - 1;
+    const solidEnd = pending ? last - 1 : last; // last point joined by the solid line
+    const line = pts.slice(0, solidEnd + 1).map((pt, i) => `${i ? 'L' : 'M'}${f(x(i))} ${f(y(pt.p))}`).join(' ');
+    const area = solidEnd > 0 ? `${line} L${f(x(solidEnd))} ${f(y(0))} L${f(x(0))} ${f(y(0))} Z` : '';
+    const lx = x(last);
+    const ly = y(pts[last].p);
+    const dash = pending && last > 0
+      ? `<path class="ch-line ch-pending" d="M${f(x(last - 1))} ${f(y(pts[last - 1].p))} L${f(lx)} ${f(ly)}"/>`
+      : '';
+    const edge = pending ? 34 : 16;
+    const labelX = clamp(lx, padL + edge, padL + iw - edge);
+    const labelY = ly - 10 < 12 ? ly + 20 : ly - 10;
+
+    return `<div class="chart-card">
+      ${head}
+      ${trend}
+      <p class="chart-read" data-chart-read="${id}" data-default="المس الخط أو مرّر عليه لمعرفة التفاصيل.">المس الخط أو مرّر عليه لمعرفة التفاصيل.</p>
+      <svg class="chart" data-chart="${id}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${title}">
+        ${grid}${xLabels}
+        ${area ? `<path class="ch-area" d="${area}"/><path class="ch-line" d="${line}"/>` : ''}${dash}
+        <line class="ch-cross" y1="${padT}" y2="${padT + ih}" x1="0" x2="0" style="display:none"/>
+        <circle class="ch-dot${pending ? ' ch-dot-pending' : ''}" cx="${f(lx)}" cy="${f(ly)}" r="4.5"/>
+        <text class="ch-value" direction="rtl" text-anchor="middle" x="${f(labelX)}" y="${f(labelY)}">${pending ? 'اليوم ' : ''}${pctText(pts[last].p)}</text>
+        <circle class="ch-dot ch-hover" cx="0" cy="0" r="5.5" style="display:none"/>
+      </svg>
+    </div>`;
+  }
+
+  function chartPointer(e) {
+    const svg = e.target.closest && e.target.closest('svg[data-chart]');
+    if (!svg) return;
+    const c = charts[svg.dataset.chart];
+    if (!c) return;
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * (c.W / r.width);
+    const raw = c.slots > 1 ? ((c.padL + c.iw - px) / c.iw) * (c.slots - 1) : 0;
+    const i = clamp(Math.round(raw), 0, c.pts.length - 1);
+    const cx = c.padL + c.iw - (c.slots > 1 ? i / (c.slots - 1) : 0) * c.iw;
+    const cy = c.padT + c.ih - (c.pts[i].p / 100) * c.ih;
+    const cross = svg.querySelector('.ch-cross');
+    const dot = svg.querySelector('.ch-hover');
+    cross.setAttribute('x1', cx);
+    cross.setAttribute('x2', cx);
+    cross.style.display = '';
+    dot.setAttribute('cx', cx);
+    dot.setAttribute('cy', cy);
+    dot.style.display = '';
+    $(`[data-chart-read="${svg.dataset.chart}"]`).textContent = c.pts[i].tip;
+  }
+
+  function chartLeave(e) {
+    const svg = e.target;
+    if (!svg.matches || !svg.matches('svg[data-chart]')) return;
+    svg.querySelector('.ch-cross').style.display = 'none';
+    svg.querySelector('.ch-hover').style.display = 'none';
+    const read = $(`[data-chart-read="${svg.dataset.chart}"]`);
+    if (read) read.textContent = read.dataset.default;
+  }
+
+  function monthChart(i, days, t) {
+    const { m } = fromIndex(i);
+    const vals = [];
+    const pts = [];
+    for (const x of days) {
+      if (x.future) break;
+      const ids = dueIds(x.ds);
+      const done = ids.filter((id) => isDone(x.ds, id)).length;
+      const p = pct(done, ids.length);
+      vals.push({ done, due: ids.length, today: x.ds === t });
+      pts.push({ p, tip: `${DAY_NAMES[x.dow]} ${x.d} ${MONTH_NAMES[m]}: ${done} من ${ids.length} (${pctText(p)})` });
+    }
+    // Today is still in progress, so it is drawn but not used to judge the direction.
+    const settled = vals.filter((v) => !v.today);
+    const step = chartWidth() < 420 ? 5 : 2;
+    const ticks = days.filter((x) => x.d === 1 || x.d % step === 0).map((x) => ({ i: x.d - 1, label: x.d }));
+    return chartHtml('month', 'نبض الشهر — نسبة الإنجاز كل يوم', pts, days.length, ticks,
+      trendHtml(trendOf(settled, 7), UNIT_DAY), 'الشهر لم يبدأ بعد.', settled.length < vals.length);
+  }
+
+  function yearChart() {
+    const { min, max } = dayBounds();
+    const t = todayStr();
+    const pts = [];
+    const vals = [];
+    const ticks = [];
+    let slots = 0;
+    let seenMonth = -1;
+    for (let start = min; start <= max; start = addDays(start, 7), slots++) {
+      const end = addDays(start, 6) > max ? max : addDays(start, 6);
+      // Label the first week that touches each month.
+      const em = monthOf(end);
+      if (em !== seenMonth) {
+        seenMonth = em;
+        ticks.push({ i: slots, label: MONTH_NAMES[fromIndex(em).m] });
+      }
+      if (start > t) continue;
+      let done = 0;
+      let due = 0;
+      for (let ds = start; ds <= end && ds <= t; ds = addDays(ds, 1)) {
+        const ids = dueIds(ds);
+        due += ids.length;
+        done += ids.filter((id) => isDone(ds, id)).length;
+      }
+      const p = pct(done, due);
+      const a = parseYmd(start);
+      const b = parseYmd(end);
+      vals.push({ done, due });
+      pts.push({ p, tip: `أسبوع ${a.getDate()} ${MONTH_NAMES[a.getMonth()]} – ${b.getDate()} ${MONTH_NAMES[b.getMonth()]}: ${done} من ${due} (${pctText(p)})` });
+    }
+    // Early on, show about 3 months of room instead of squeezing a few weeks into a
+    // corner of the full range. The window widens as the weeks add up.
+    const shown = clamp(pts.length, Math.min(13, slots), slots);
+    const visible = ticks.filter((tk) => tk.i < shown);
+    const room = Math.floor(chartWidth() / 60);
+    const every = Math.max(1, Math.ceil(visible.length / room));
+    return chartHtml('year', 'نبض السنة — نسبة الإنجاز كل أسبوع', pts, shown, visible.filter((_, k) => k % every === 0),
+      trendHtml(trendOf(vals, 4), UNIT_WEEK), 'لم تبدأ الفترة بعد.');
+  }
+
   function renderToday() {
     const ds = state.day;
     const t = todayStr();
@@ -295,6 +479,7 @@
           </tr></tfoot>
         </table>
       </div>
+      ${monthChart(i, days, t)}
       <p class="hint">الخانة الرمادية = المهمة غير مقرّرة في ذلك اليوم. الأيام القادمة للعرض فقط. اضغط على رقم اليوم لفتحه في صفحة «اليوم». المنجز والهدف والنسبة في آخر الجدول.</p>`;
 
     if (keep) {
@@ -322,6 +507,7 @@
       <h2 class="section-title">ملخص الشهور</h2>
       <p class="hint">نسبة الإنجاز الكلية لكل شهر. اضغط على الشهر لفتحه.</p>
       <ul class="year">${rows}</ul>
+      ${yearChart()}
       <h2 class="section-title">النسخ الاحتياطي</h2>
       <p class="hint">البيانات محفوظة على هذا الجهاز فقط. لنقلها بين الهاتف واللابتوب: صدّر ملفًا هنا ثم استورده على الجهاز الآخر.</p>
       <div class="row">
@@ -474,6 +660,21 @@
     const file = e.target.files && e.target.files[0];
     e.target.value = ''; // so picking the same file again still fires
     if (file) importBackup(file);
+  });
+
+  // Chart readout: works with a finger or a mouse.
+  document.addEventListener('pointermove', chartPointer);
+  document.addEventListener('pointerdown', chartPointer);
+  document.addEventListener('pointerleave', chartLeave, true);
+
+  // The chart is drawn for the current page width, so redraw when the width changes.
+  let lastWidth = window.innerWidth;
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === lastWidth) return; // phones fire resize when the address bar hides
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(render, 150);
   });
 
   // Coming back to the page after midnight: move on to the new day.
