@@ -50,4 +50,4 @@ const SCHEDULE = {
 };
 
 // First and last month shown in the Month and Year views (YYYY-MM, inclusive).
-const RANGE = { start: '2026-11', end: '2027-12' };
+const RANGE = { start: '2026-12', end: '2027-12' };
