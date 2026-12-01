@@ -28,6 +28,17 @@
   const $ = (sel) => document.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // ---------- Arabic digits ----------
+  // The code works with normal numbers everywhere. Only what is shown on screen is
+  // converted: 0-9 become ٠-٩ and % becomes ٪. Saved data and dates are not touched.
+  const ar = (s) => String(s).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]).replace(/%/g, '٪');
+  function arabize(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (/[0-9%]/.test(node.nodeValue)) node.nodeValue = ar(node.nodeValue);
+    }
+  }
+
   // ---------- dates: always local time, never UTC ----------
   const pad = (n) => String(n).padStart(2, '0');
   const dstr = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m is 0-based
@@ -180,8 +191,8 @@
   const charts = {}; // id -> geometry + points, used by the touch/hover readout
   const UNIT_DAY = { one: 'يوم', two: 'يومين', many: 'أيام' };
   const UNIT_WEEK = { one: 'أسبوع', two: 'أسبوعين', many: 'أسابيع' };
-  // "56%" wrapped in isolate marks so it keeps that order inside right-to-left text.
-  const pctText = (p) => `\u2066${p}%\u2069`;
+  // A percentage wrapped in isolate marks so nearby text cannot reorder it.
+  const pctText = (p) => `\u2067${p}%\u2069`;
   const lastN = (k, u) => (k === 1 ? `آخر ${u.one}` : k === 2 ? `آخر ${u.two}` : `آخر ${k} ${u.many}`);
 
   // Compare the last `w` points with the `w` before them. vals = [{done, due}].
@@ -208,7 +219,7 @@
       down: '<span class="trend trend-down">▼ في نزول</span>',
       flat: '<span class="trend">● ثابت</span>',
     }[t.dir];
-    return `<p class="chart-sub">${badge} ${lastN(t.k, unit)}: <b dir="ltr">${t.recent}%</b> — قبلها: <b dir="ltr">${t.prev}%</b></p>`;
+    return `<p class="chart-sub">${badge} ${lastN(t.k, unit)}: <b>${pctText(t.recent)}</b> — قبلها: <b>${pctText(t.prev)}</b></p>`;
   }
 
   const chartWidth = () => clamp(Math.min(document.documentElement.clientWidth - 32, 760) - 26, 240, 734);
@@ -237,7 +248,7 @@
     charts[id] = { pts, slots, W, padL, iw, padT, ih };
 
     const grid = [0, 50, 100].map((g) => `<line class="ch-grid" x1="${padL}" x2="${padL + iw}" y1="${f(y(g))}" y2="${f(y(g))}"/>
-      <text class="ch-axis" x="${padL + iw + 6}" y="${f(y(g) + 4)}">${g}%</text>`).join('');
+      <text class="ch-axis" direction="rtl" text-anchor="end" x="${padL + iw + 6}" y="${f(y(g) + 4)}">${g}%</text>`).join('');
     const xLabels = ticks.map((t) => `<text class="ch-axis" text-anchor="middle" x="${f(x(t.i))}" y="${H - 8}">${t.label}</text>`).join('');
 
     const last = pts.length - 1;
@@ -287,7 +298,7 @@
     dot.setAttribute('cx', cx);
     dot.setAttribute('cy', cy);
     dot.style.display = '';
-    $(`[data-chart-read="${svg.dataset.chart}"]`).textContent = c.pts[i].tip;
+    $(`[data-chart-read="${svg.dataset.chart}"]`).textContent = ar(c.pts[i].tip);
   }
 
   function chartLeave(e) {
@@ -393,7 +404,7 @@
       </div>
       ${ds !== t ? '<button type="button" class="btn link" data-action="go-today">الرجوع إلى اليوم</button>' : ''}
       <div class="progress">
-        <div class="progress-text"><span>الإنجاز</span><strong dir="ltr">${done} / ${ids.length}</strong></div>
+        <div class="progress-text"><span>الإنجاز</span><strong>${done} / ${ids.length}</strong></div>
         ${bar(done, ids.length)}
       </div>
       <ul class="tasks">${items}</ul>`;
@@ -444,7 +455,7 @@
       body += `<tr>
         <th class="name" scope="row">${esc(task.name)}<span class="mini"><i style="width:${p}%"></i></span></th>
         ${cells}
-        <td class="num">${total}</td><td class="num">${goal}</td><td class="num" dir="ltr">${p}%</td>
+        <td class="num">${total}</td><td class="num">${goal}</td><td class="num">${p}%</td>
         <td class="barcol">${bar(total, goal)}</td>
       </tr>`;
     }
@@ -452,7 +463,7 @@
     const foot = days.map((x) => {
       const ids = dueIds(x.ds);
       const done = ids.filter((id) => isDone(x.ds, id)).length;
-      return `<td class="c sum${x.cls}">${x.future ? '' : `<span dir="ltr">${done}<small>/${ids.length}</small></span>`}</td>`;
+      return `<td class="c sum${x.cls}">${x.future ? '' : `${done}<small>\u200F/\u200F${ids.length}</small>`}</td>`;
     }).join('');
 
     const monthPct = pct(monthTotal, monthGoal);
@@ -461,7 +472,7 @@
         <button type="button" class="icon-btn" data-action="prev-month" aria-label="الشهر السابق"${i <= min ? ' disabled' : ''}>${ICON_PREV}</button>
         <div class="nav-title">
           <h2>${monthLabel(i)}</h2>
-          <p>أنجزت ${monthTotal} من ${monthGoal} <span dir="ltr">(${monthPct}%)</span></p>
+          <p>أنجزت ${monthTotal} من ${monthGoal} (${pctText(monthPct)})</p>
         </div>
         <button type="button" class="icon-btn" data-action="next-month" aria-label="الشهر التالي"${i >= max ? ' disabled' : ''}>${ICON_NEXT}</button>
       </div>
@@ -474,7 +485,7 @@
           <tbody>${body}</tbody>
           <tfoot><tr>
             <th class="name" scope="row">مجموع اليوم</th>${foot}
-            <td class="num">${monthTotal}</td><td class="num">${monthGoal}</td><td class="num" dir="ltr">${monthPct}%</td>
+            <td class="num">${monthTotal}</td><td class="num">${monthGoal}</td><td class="num">${monthPct}%</td>
             <td class="barcol">${bar(monthTotal, monthGoal)}</td>
           </tr></tfoot>
         </table>
@@ -497,7 +508,7 @@
       const s = monthStats(i);
       const label = i > current
         ? '<span class="yp muted">لم يبدأ</span>'
-        : `<span class="yp" dir="ltr">${pct(s.total, s.goal)}%</span>`;
+        : `<span class="yp">${pct(s.total, s.goal)}%</span>`;
       rows += `<li><button type="button" class="year-row${i === current ? ' current' : ''}" data-action="open-month" data-month="${i}">
         <span class="ym">${monthLabel(i)}</span>${bar(s.total, s.goal)}${label}
       </button></li>`;
@@ -535,6 +546,7 @@
       if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     }
+    arabize($('main'));
     document.body.dataset.view = state.view; // lets CSS widen the page for the Month grid
     $('#storageWarning').hidden = storageOk;
     if (state.view === 'month' && state.scrollMonth) {
@@ -556,7 +568,7 @@
   let toastTimer = 0;
   function toast(msg) {
     const el = $('#toast');
-    el.textContent = msg;
+    el.textContent = ar(msg);
     el.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
@@ -597,10 +609,10 @@
     }
     const before = Object.keys(ticks).length;
     const after = Object.keys(incoming).length;
-    const ok = window.confirm(
+    const ok = window.confirm(ar(
       `سيتم استبدال بياناتك الحالية (${before} علامة) ببيانات الملف (${after} علامة).\n` +
       'لا يمكن التراجع عن ذلك. هل تريد المتابعة؟'
-    );
+    ));
     if (!ok) return;
     ticks = incoming;
     const saved = writeJson(TICKS_KEY, ticks);
