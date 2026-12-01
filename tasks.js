@@ -11,6 +11,7 @@ const TASKS = [
   { id: 'fajr',          name: 'صلاة الفجر' },
   { id: 'azkar_morning', name: 'أذكار الصباح' },
   { id: 'duha',          name: 'صلاة الضحى' },
+  { id: 'salawat',       name: '500 صلاة على النبي' },
   { id: 'quran_review',  name: 'مراجعة نص ساعة قرآن' },
   { id: 'reading',       name: 'قراءة نصف ساعة' },
   { id: 'courses',       name: 'ساعتين كورسات ومذاكرة' },
@@ -32,19 +33,19 @@ const TASKS = [
 // Keys match JavaScript's Date.getDay(): 0 = Sunday … 6 = Saturday.
 const SCHEDULE = {
   // الأحد
-  0: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'courses', 'azkar_evening', 'islah_hadith', 'qiyam'],
+  0: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'courses', 'azkar_evening', 'islah_hadith', 'qiyam'],
   // الاثنين
-  1: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'courses', 'azkar_evening', 'help_dad', 'qiyam'],
+  1: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'courses', 'azkar_evening', 'help_dad', 'qiyam'],
   // الثلاثاء
-  2: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'sheikh_karim', 'sport', 'islah_hadith', 'azkar_evening', 'qiyam'],
+  2: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'sheikh_karim', 'sport', 'islah_hadith', 'azkar_evening', 'qiyam'],
   // الأربعاء
-  3: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'family_rest', 'azkar_evening', 'courses', 'qiyam'],
+  3: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'family_rest', 'azkar_evening', 'courses', 'qiyam'],
   // الخميس
-  4: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'sport', 'azkar_evening', 'help_dad', 'qiyam'],
+  4: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'sport', 'azkar_evening', 'help_dad', 'qiyam'],
   // الجمعة
-  5: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'courses', 'kahf', 'islah_hadith', 'azkar_evening', 'zad_maad', 'qiyam'],
+  5: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'courses', 'kahf', 'islah_hadith', 'azkar_evening', 'zad_maad', 'qiyam'],
   // السبت
-  6: ['fajr', 'azkar_morning', 'duha', 'quran_review', 'reading', 'sport', 'courses', 'umdat_ahkam', 'azkar_evening', 'tasmee', 'go_out', 'qiyam'],
+  6: ['fajr', 'azkar_morning', 'duha', 'salawat', 'quran_review', 'reading', 'sport', 'courses', 'umdat_ahkam', 'azkar_evening', 'tasmee', 'go_out', 'qiyam'],
 };
 
 // First and last month shown in the Month and Year views (YYYY-MM, inclusive).
