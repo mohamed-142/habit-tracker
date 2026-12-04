@@ -268,6 +268,7 @@ main { max-width: 760px; margin: 0 auto; padding: 8px 16px 16px; }
 .grid thead .name { z-index: 3; background: var(--surface-2); }
 .grid tfoot th, .grid tfoot td { background: var(--surface-2); font-weight: 600; }
 
+.name-note { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .mini { display: block; height: 4px; margin-top: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .mini > i { display: block; height: 100%; background: var(--accent); }
 

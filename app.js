@@ -186,6 +186,16 @@
   const syncHint = () => (sync.state === 'out'
     ? '<button type="button" class="syncwarn" data-action="tab" data-view="year">البيانات على الجهاز ده بس. دوس هنا عشان تتحفظ على حسابك ‹</button>' : '');
 
+  // A task can be worded differently on some weekdays (nameByDay in tasks.js).
+  const DAY_LABEL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  function taskName(task, ds) {
+    const by = task.nameByDay;
+    const dow = parseYmd(ds).getDay();
+    return by && by[dow] ? by[dow] : task.name;
+  }
+  // For the Month row, which covers every weekday: "الجمعة: ٢٠٠٠ صلاة على النبي".
+  const nameNotes = (task) => Object.entries(task.nameByDay || {}).map(([dow, n]) => `${DAY_LABEL[dow]}: ${n}`);
+
   // The one place a tick changes. Returns false when the change is not allowed.
   function setDone(ds, id, done) {
     if (isFuture(ds) || !isDue(ds, id)) return false;
@@ -437,7 +447,7 @@
       const checked = isDone(ds, id);
       return `<li><label class="task${checked ? ' done' : ''}${future ? ' locked' : ''}">
         <input type="checkbox" class="cb" data-date="${ds}" data-id="${id}"${checked ? ' checked' : ''}${future ? ' disabled' : ''}>
-        <span>${esc(TASK_BY_ID.get(id).name)}</span>
+        <span>${esc(taskName(TASK_BY_ID.get(id), ds))}</span>
       </label></li>`;
     }).join('');
 
@@ -497,13 +507,13 @@
         goal++;
         const checked = isDone(x.ds, task.id);
         if (checked) total++;
-        cells += `<td class="c${x.cls}"><label class="hit"><input type="checkbox" class="cb" data-date="${x.ds}" data-id="${task.id}" aria-label="${esc(task.name)} — ${x.d} ${MONTH_NAMES[m]}"${checked ? ' checked' : ''}${x.future ? ' disabled' : ''}></label></td>`;
+        cells += `<td class="c${x.cls}"><label class="hit"><input type="checkbox" class="cb" data-date="${x.ds}" data-id="${task.id}" aria-label="${esc(taskName(task, x.ds))} — ${x.d} ${MONTH_NAMES[m]}"${checked ? ' checked' : ''}${x.future ? ' disabled' : ''}></label></td>`;
       }
       monthTotal += total;
       monthGoal += goal;
       const p = pct(total, goal);
       body += `<tr>
-        <th class="name" scope="row">${esc(task.name)}<span class="mini"><i style="width:${p}%"></i></span></th>
+        <th class="name" scope="row">${esc(task.name)}${nameNotes(task).map((n) => `<small class="name-note">${esc(n)}</small>`).join('')}<span class="mini"><i style="width:${p}%"></i></span></th>
         ${cells}
         <td class="num">${total}</td><td class="num">${goal}</td><td class="num">${p}%</td>
         <td class="barcol">${bar(total, goal)}</td>
@@ -632,7 +642,7 @@
       app: 'habit-tracker',
       version: 1,
       exportedAt: new Date().toISOString(),
-      tasks: TASKS.map((t) => ({ id: t.id, name: t.name })), // for humans; import ignores it
+      tasks: TASKS.map((t) => ({ id: t.id, name: t.name, ...(t.nameByDay ? { nameByDay: t.nameByDay } : {}) })), // for humans; import ignores it
       ticks,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));

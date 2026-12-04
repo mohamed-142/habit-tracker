@@ -6,12 +6,14 @@
 //   id   = permanent key used in saved data. NEVER change an id after you start
 //          ticking, or that task's history is lost. Use a-z, 0-9, _ or - only.
 //   name = what you see on screen. Rename it any time; history is kept.
+//   nameByDay (optional) = a different name on some weekdays, e.g. { 5: '...' } for Friday.
+//          It is still the same task with the same id; only the text changes on that day.
 // The order here is the row order in the Month view.
 const TASKS = [
   { id: 'fajr',          name: 'صلاة الفجر' },
   { id: 'azkar_morning', name: 'أذكار الصباح' },
   { id: 'duha',          name: 'صلاة الضحى' },
-  { id: 'salawat',       name: '٥٠٠ صلاة على النبي' },
+  { id: 'salawat',       name: '١٠٠٠ صلاة على النبي', nameByDay: { 5: '٢٠٠٠ صلاة على النبي' } },
   { id: 'istighfar',     name: '٥٠٠ استغفار' },
   { id: 'quran_review',  name: 'مراجعة نص ساعة قرآن' },
   { id: 'reading',       name: 'قراءة نصف ساعة' },
