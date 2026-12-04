@@ -421,7 +421,9 @@ body[data-view="month"] .topbar { max-width: 1900px; }
   font-weight: 500;
 }
 .task-edit .tname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.task-edit.dragging { border: 2px dashed var(--accent); background: var(--accent-soft); }
+.task-edit.dragging { border: 2px dashed var(--accent); background: var(--accent-soft); transform: scale(1.02); position: relative; z-index: 1; }
+.icon-btn.small.move { width: 38px; }
+.icon-btn.small.move:not(:disabled) { color: var(--accent); }
 .handle {
   flex: none;
   width: 44px;
@@ -433,7 +435,10 @@ body[data-view="month"] .topbar { max-width: 1900px; }
   background: none;
   color: var(--muted);
   cursor: grab;
-  touch-action: none; /* the page must not scroll while a row is being dragged */
+  touch-action: pan-y; /* a swipe that starts here still scrolls; a long press lifts the row */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .handle svg { width: 22px; height: 22px; }
 .dragging .handle { cursor: grabbing; color: var(--accent); }

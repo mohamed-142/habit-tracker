@@ -23,6 +23,8 @@
 
   const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]; // the week as shown in pickers: Saturday first
   const ICON_GRIP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
+  const ICON_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+  const ICON_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
   const ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></svg>';
 
@@ -649,7 +651,10 @@
   }
 
   // ---------- «المهام» screen: add, edit, delete, and drag to reorder ----------
-  let drag = null; // a row being dragged: { li, list, pointerId }
+  let drag = null;    // a row being dragged: { li, list, pointerId }
+  let pending = null; // a finger resting on a handle, not yet a drag: { handle, pointerId, x, y, timer }
+  const HOLD_MS = 300;  // how long a finger must rest on the handle before the row lifts
+  const HOLD_SLOP = 10; // moving further than this (px) first means "scrolling", not "dragging"
 
   function renderTasks(force) {
     const el = $('#view-tasks');
@@ -660,20 +665,22 @@
     // A task finished today stays due today (so its last tick counts) but no longer belongs in this list.
     const ids = S.versionFor(config, todayStr()).days[state.taskDay].filter((id) => !config.tasks[id].completed);
     const chips = WEEK_ORDER.map((d) => `<button type="button" class="chip${d === state.taskDay ? ' on' : ''}" data-action="task-day" data-dow="${d}" aria-pressed="${d === state.taskDay}">${DAY_NAMES[d]}</button>`).join('');
-    const rows = ids.map((id) => {
+    const rows = ids.map((id, i) => {
       const task = config.tasks[id];
       const name = esc(nameOn(task, state.taskDay));
       return `<li class="task-edit" data-id="${id}">
-        <button type="button" class="handle" aria-label="ترتيب ${name}: اسحب، أو استخدم السهمين لأعلى ولأسفل">${ICON_GRIP}</button>
+        <button type="button" class="handle" aria-label="ترتيب ${name}: اضغط مطوّلًا ثم اسحب">${ICON_GRIP}</button>
         <span class="tname">${name}</span>
         ${task.link ? `<span class="has-link" title="فيها لينك">${ICON_LINK}</span>` : ''}
+        <button type="button" class="icon-btn small move" data-action="task-up" data-id="${id}" aria-label="تحريك ${name} لأعلى"${i === 0 ? ' disabled' : ''}>${ICON_UP}</button>
+        <button type="button" class="icon-btn small move" data-action="task-down" data-id="${id}" aria-label="تحريك ${name} لأسفل"${i === ids.length - 1 ? ' disabled' : ''}>${ICON_DOWN}</button>
         <button type="button" class="icon-btn small" data-action="task-edit" data-id="${id}" aria-label="تعديل ${name}">${ICON_EDIT}</button>
       </li>`;
     }).join('');
 
     el.innerHTML = `
       <h2 class="section-title">المهام</h2>
-      <p class="hint">اختر اليوم، ثم اسحب المهمة من المقبض لترتيبها في ذلك اليوم. أي تعديل يبدأ من النهارده، والأيام اللي فاتت بتفضل زي ما هي.</p>
+      <p class="hint">اختر اليوم، ثم رتّب مهامه بالسهمين، أو اضغط مطوّلًا على المقبض واسحب. أي تعديل يبدأ من النهارده، والأيام اللي فاتت بتفضل زي ما هي.</p>
       <div class="chips">${chips}</div>
       <ul class="tasks" id="sortList">${rows}</ul>
       ${ids.length ? '' : '<p class="hint">لا توجد مهام في هذا اليوم.</p>'}
@@ -740,7 +747,22 @@
     toast(saved ? 'تم الحفظ' : 'تم الحفظ لكن تعذّر التخزين على هذا الجهاز');
   }
 
-  // Save the order the rows are in now (after a drag or an arrow key).
+  // Move one row up (-1) or down (+1) by exactly one place.
+  function moveTask(id, step) {
+    const li = document.querySelector(`#sortList > li[data-id="${id}"]`);
+    const other = li && (step < 0 ? li.previousElementSibling : li.nextElementSibling);
+    if (!other) return;
+    li.parentElement.insertBefore(li, step < 0 ? other : other.nextElementSibling);
+    commitOrder();
+    render();
+    // Keep the same button under the finger so it can be pressed again; if it is now at the
+    // end of the list and disabled, fall back to the opposite one.
+    const sel = (a) => `#sortList > li[data-id="${id}"] [data-action="${a}"]:not(:disabled)`;
+    const again = document.querySelector(sel(step < 0 ? 'task-up' : 'task-down')) || document.querySelector(sel(step < 0 ? 'task-down' : 'task-up'));
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  // Save the order the rows are in now (after a drag or an arrow).
   function commitOrder() {
     const shown = [...document.querySelectorAll('#sortList > li')].map((li) => li.dataset.id);
     const hidden = S.versionFor(config, todayStr()).days[state.taskDay].filter((id) => !shown.includes(id)); // finished today
@@ -890,6 +912,8 @@
         applyTheme();
         return;
       case 'task-day': state.taskDay = Number(btn.dataset.dow); break;
+      case 'task-up': moveTask(btn.dataset.id, -1); return;
+      case 'task-down': moveTask(btn.dataset.id, 1); return;
       case 'task-new':
         state.editing = { id: null, days: [state.taskDay] };
         renderTasks(true);
@@ -958,17 +982,35 @@
     submitTaskForm(form);
   });
 
-  // Drag a row by its handle to reorder that day's tasks. Works with a finger or a mouse.
+  // Drag a row by its handle to reorder that day's tasks.
+  // With a mouse the row lifts at once. With a finger it lifts only after resting on the handle
+  // for a moment: a swipe that starts on a handle scrolls the page as usual and moves nothing.
+  const cancelPending = () => { if (pending) { clearTimeout(pending.timer); pending = null; } };
+  function startDrag(handle, pointerId) {
+    const li = handle.closest('li');
+    if (!li || !li.isConnected) return;
+    drag = { li, list: li.parentElement, pointerId };
+    try { handle.setPointerCapture(pointerId); } catch (err) { /* ignore */ }
+    li.classList.add('dragging');
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { /* ignore */ }
+  }
   document.addEventListener('pointerdown', (e) => {
     const handle = e.target.closest && e.target.closest('#sortList .handle');
-    if (!handle || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const li = handle.closest('li');
-    drag = { li, list: li.parentElement, pointerId: e.pointerId };
-    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    li.classList.add('dragging');
-    e.preventDefault();
+    if (!handle || drag || pending) return;
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return;
+      startDrag(handle, e.pointerId);
+      e.preventDefault();
+      return;
+    }
+    const id = e.pointerId;
+    pending = { handle, pointerId: id, x: e.clientX, y: e.clientY, timer: setTimeout(() => { pending = null; startDrag(handle, id); }, HOLD_MS) };
   });
+  // Once a row is lifted, the finger moves the row, not the page.
+  document.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('#sortList .handle')) e.preventDefault(); });
   document.addEventListener('pointermove', (e) => {
+    if (pending && e.pointerId === pending.pointerId && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > HOLD_SLOP) cancelPending();
     if (!drag || e.pointerId !== drag.pointerId) return;
     // Put the row before the first other row whose middle is below the pointer.
     let before = null;
@@ -983,6 +1025,7 @@
     else if (e.clientY > window.innerHeight - 130) window.scrollBy(0, 14);
   });
   const endDrag = (e) => {
+    if (pending && e.pointerId === pending.pointerId) cancelPending();
     if (!drag || e.pointerId !== drag.pointerId) return;
     drag.li.classList.remove('dragging');
     drag = null;
@@ -992,21 +1035,6 @@
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
 
-  // Same thing from the keyboard: focus a handle, then arrow up or down.
-  document.addEventListener('keydown', (e) => {
-    const handle = e.target.closest && e.target.closest('#sortList .handle');
-    if (!handle || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault();
-    const li = handle.closest('li');
-    const other = e.key === 'ArrowUp' ? li.previousElementSibling : li.nextElementSibling;
-    if (!other) return;
-    li.parentElement.insertBefore(li, e.key === 'ArrowUp' ? other : other.nextElementSibling);
-    const id = li.dataset.id;
-    commitOrder();
-    render();
-    const again = document.querySelector(`#sortList > li[data-id="${id}"] .handle`);
-    if (again) again.focus();
-  });
 
   // Chart readout: works with a finger or a mouse.
   document.addEventListener('pointermove', chartPointer);
