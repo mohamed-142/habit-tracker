@@ -3,12 +3,14 @@
 // Same engine as the money tracker (sign-in, link, mirror, offline flag); the storage layout differs.
 //
 // Layout in Firestore, one small document per month:
-//   users/{uid}/habit-chunks/meta        -> { v: 1 }     a marker, so a linked account is never empty
+//   users/{uid}/habit-chunks/meta        -> { v: 1, cfg, cfgAt }   the task list and schedule as one JSON
+//                                            string, and when it was last edited
 //   users/{uid}/habit-chunks/m-YYYY-MM   -> { t: { "YYYY-MM-DD|taskId": true, ... } }   that month's ticks
 //
 // Every tick is its own field, and a save sends only the fields that changed ("set this one",
 // "delete that one"). So a save made while a device was offline cannot wipe a tick that another
 // device saved in the same month meanwhile: the two changes touch different fields.
+// The task list is small and rarely edited, so it is synced whole: the copy edited last wins.
 // The money tracker keeps its own data in users/{uid}/chunks in the same Firebase project; this app never touches it.
 
 export const COLLECTION = 'habit-chunks';
@@ -28,7 +30,8 @@ export function diff(base, local) {
   return out;
 }
 
-// app:  the bridge from app.js ({ KEY, get, normalize, replace, setSync, toast, onSave, signIn, signOut })
+// app:  the bridge from app.js ({ KEY, get, normalize, replace, getConfig, replaceConfig, setSync, toast,
+//       onSave, signIn, signOut })
 // ls:   { get, set, del } over localStorage
 // fs:   Firestore functions (collection, doc, writeBatch, onSnapshot, getDocsFromServer, deleteField)
 // auth: { onChange(cb), signIn(), signOut() }
@@ -41,6 +44,7 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
   let col = null;       // this account's collection
   let remote = {};      // the ticks the cloud holds as far as we know
   let remoteDocs = 0;   // how many documents the cloud holds (0 = this account was never linked)
+  let remoteCfgAt = 0;  // edit time of the task list the cloud holds (0 = none)
   let synced = {};      // this device's ticks as of the last push or download
   let unsub = null;
   let inFlight = 0;     // writes sent and not yet confirmed by the server
@@ -53,14 +57,23 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
   const linked = () => !!user && ls.get(LINK_KEY) === user.uid;
   const status = () => app.setSync(user ? { state: 'in', email: user.email, pending: inFlight > 0 || ls.get(DIRTY_KEY) === '1' } : { state: 'out' });
   const read = (snap) => {
-    const ticks = {}; let docs = 0;
+    const ticks = {}; let docs = 0; let cfg = null;
     snap.forEach((d) => {
       docs++;
-      const t = d.data().t;
+      const data = d.data();
+      if (d.id === 'meta' && typeof data.cfg === 'string' && Number.isFinite(data.cfgAt)) cfg = { json: data.cfg, at: data.cfgAt };
+      const t = data.t;
       if (t && typeof t === 'object') for (const key of Object.keys(t)) if (t[key] === true) ticks[key] = true;
     });
-    return { ticks: app.normalize(ticks), docs };
+    return { ticks: app.normalize(ticks), docs, cfg };
   };
+  const localCfg = () => (app.getConfig ? app.getConfig() : { json: '', at: 0 });
+  // Note what the cloud holds, and take its task list if it was edited after ours.
+  const takeConfig = (cloud) => {
+    remoteCfgAt = cloud.cfg ? cloud.cfg.at : 0;
+    if (cloud.cfg && cloud.cfg.at > localCfg().at) app.replaceConfig(cloud.cfg.json);
+  };
+  const cfgBehind = () => localCfg().at > remoteCfgAt; // this device has a newer task list than the cloud
   const adopt = (ticks) => { app.replace(ticks); synced = copy(); };
   const denied = (e) => !!e && e.code === 'permission-denied';
 
@@ -79,7 +92,11 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
       batch.set(fs.doc(col, id), { t }, { merge: true });
       n++;
     }
-    if (full && remoteDocs === 0) { batch.set(fs.doc(col, 'meta'), { v: 1 }, { merge: true }); n++; }
+    const cfg = localCfg();
+    if (cfg.at > remoteCfgAt) {
+      batch.set(fs.doc(col, 'meta'), { v: 1, cfg: cfg.json, cfgAt: cfg.at }, { merge: true });
+      remoteCfgAt = cfg.at; n++;
+    } else if (full && remoteDocs === 0) { batch.set(fs.doc(col, 'meta'), { v: 1 }, { merge: true }); n++; }
     synced = local;
     if (!n) { if (inFlight === 0) ls.del(DIRTY_KEY); status(); return; }
     const seq = ++pushSeq; const mine = session;
@@ -110,8 +127,10 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
     }
     const wasFirst = first; first = false;
     remote = cloud.ticks; remoteDocs = cloud.docs;
+    takeConfig(cloud);
     const local = app.get();
     if (same(local, cloud.ticks)) {
+      if (settled && cfgBehind()) { push(false); return; } // only the task list needs sending
       if (settled) ls.del(DIRTY_KEY);
       status(); return;
     }
@@ -127,6 +146,7 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
       return;
     }
     adopt(cloud.ticks);
+    if (cfgBehind()) push(false);
     status();
   }
 
@@ -158,6 +178,7 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
     if (mine !== session) return;
     const cloud = read(snap);
     remote = cloud.ticks; remoteDocs = cloud.docs;
+    takeConfig(cloud);
     const local = app.get();
     const hadCloud = hasData(cloud.ticks);
     if (hadCloud) app.replace(hasData(local) ? merge(cloud.ticks, local) : cloud.ticks);
@@ -170,7 +191,7 @@ export function createEngine({ app, ls, fs, db, auth, onOnline }) {
   auth.onChange((u) => {
     if (unsub) { unsub(); unsub = null; }
     session++;
-    user = u; remote = {}; remoteDocs = 0; inFlight = 0; last = null;
+    user = u; remote = {}; remoteDocs = 0; remoteCfgAt = 0; inFlight = 0; last = null;
     synced = copy();
     col = u ? fs.collection(db, 'users', u.uid, COLLECTION) : null;
     status();

@@ -10,6 +10,10 @@ No framework, no build step, no dependencies. UI is Arabic, right-to-left.
 - **الشهر (Month)** – a grid: one row per task, one column per day. A checkbox appears only
   on days the task is due. Per task: Total, Goal (days the task is due that month), % and a
   progress bar. Tap a day number to open that day in the Today screen.
+- **المهام (Tasks)** – add, edit and delete tasks, pick the weekdays for each, drag to set
+  the order within a day, and optionally give a task a link (shown as a button in Today)
+  or a different name on one weekday. Edits apply from today on; earlier days keep the
+  schedule they had, so old months keep their goals and percentages.
 - **السنة (Year)** – one row per month with its overall %. Tap a month to open it.
   Export / import backup buttons are here too.
 
@@ -20,28 +24,24 @@ No framework, no build step, no dependencies. UI is Arabic, right-to-left.
 | `index.html` | Page shell |
 | `style.css` | Styles, light + dark theme |
 | `app.js` | All logic |
-| `tasks.js` | **Your schedule – the only file you normally edit** |
+| `schedule.js` | The editable task list and weekly schedule (pure logic) |
+| `tasks.js` | The default schedule for a device that has never edited its tasks |
 | `sync.js`, `sync-core.js`, `firebase-config.js` | Optional cloud sync (Google sign-in + Firestore) |
 | `manifest.json`, `icons/` | "Add to Home Screen" support |
 
 ## Change the schedule
 
-Edit `tasks.js`:
+Use the **المهام** screen in the app. The list is saved in `localStorage` under
+`habit-tracker:config:v1` and, when signed in, in your account, so every device shows the
+same tasks.
 
-- `TASKS` – every unique task once, as `{ id, name }`. Rename `name` freely.
-  **Never change an `id`** after you start using it: ticks are saved under the id.
-- `SCHEDULE` – which task ids are due on each weekday. `0` = Sunday … `6` = Saturday
-  (same as JavaScript's `Date.getDay()`). The order is the order shown in Today.
-- `RANGE` – first and last month shown (`YYYY-MM`).
+`tasks.js` holds only the default: `TASKS` (each task once, as `{ id, name }`), `SCHEDULE`
+(task ids per weekday, `0` = Sunday … `6` = Saturday) and `RANGE` (first and last month,
+`YYYY-MM`). It is used until the first edit in the app. `RANGE` is always read from the file.
 
-Example – add a task on Mondays:
+Ticks are stored under the task's `id`, never its name, so renaming keeps the history.
 
-```js
-// in TASKS
-{ id: 'walk', name: 'مشي نصف ساعة' },
-// in SCHEDULE
-1: ['fajr', 'azkar_morning', 'walk', /* … */],
-```
+Tests: `node tests/schedule.test.mjs` and `node tests/sync.test.mjs`.
 
 ## Where the data lives
 

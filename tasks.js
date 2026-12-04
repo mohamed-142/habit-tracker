@@ -1,5 +1,8 @@
 // ============================================================
-//  Your schedule. This is the only file you edit to change tasks.
+//  The DEFAULT schedule: what a device shows before anything is edited.
+//  Day to day, tasks are added, edited, reordered and deleted from the «المهام» screen
+//  in the app. Once that screen has been used, the saved list wins and this file is
+//  ignored on that device (and on every device signed in to the same account).
 // ============================================================
 
 // Every unique task, once.

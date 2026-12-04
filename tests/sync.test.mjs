@@ -16,12 +16,15 @@ function device(cloud, startTicks = {}) {
   const store = new Map();
   const ls = { get: (k) => (store.has(k) ? store.get(k) : null), set: (k, v) => store.set(k, v), del: (k) => store.delete(k) };
   let ticks = { ...startTicks };
+  let cfg = { json: '{"default":true}', at: 0 }; // the task list: untouched default
   let authCb;
   const app = {
     KEY: 'habit-tracker:ticks:v1',
     get: () => ticks,
     normalize,
     replace: (raw) => { ticks = normalize(raw); },
+    getConfig: () => cfg,
+    replaceConfig: (json) => { cfg = { json, at: JSON.parse(json).at }; },
     setSync: (s) => { app.sync = s; },
     toast: (m) => { app.lastToast = m; },
   };
@@ -30,6 +33,8 @@ function device(cloud, startTicks = {}) {
   return {
     app, c,
     keys: () => Object.keys(ticks).sort(),
+    cfg: () => cfg.json,
+    editTasks: (label, at) => { cfg = { json: JSON.stringify({ label, at }), at }; ls.set(app.KEY + ':dirty', '1'); app.onSave(); },
     login: (uid = 'u1') => authCb({ uid, email: uid + '@example.com' }),
     set: (key, on) => { if (on) ticks[key] = true; else delete ticks[key]; ls.set(app.KEY + ':dirty', '1'); app.onSave(); },
     // The app is closed and opened again: memory is gone, localStorage and the offline queue stay.
@@ -116,6 +121,27 @@ assert.deepEqual(other.keys(), []);
 laptop.app.signOut(); await wait();
 assert.deepEqual(laptop.keys(), ['2026-12-07|fajr']);
 assert.equal(laptop.app.sync.state, 'out');
+
+// 12. the task list: an edit on one device reaches the others, and a brand new device gets it at sign-in
+phone.editTasks('added a task', 100); await wait();
+assert.equal(JSON.parse(cloud.server.get(path('meta')).cfg).label, 'added a task');
+assert.equal(JSON.parse(tablet.cfg()).label, 'added a task');
+const fresh = device(cloud);
+fresh.login(); await wait();
+assert.equal(JSON.parse(fresh.cfg()).label, 'added a task', 'fresh device takes the saved task list, not its default');
+assert.equal(cloud.server.get(path('meta')).cfgAt, 100, 'an untouched default never overwrites it');
+
+// 13. the newest edit wins, also when it was made offline
+tablet.c.goOffline();
+tablet.editTasks('edited offline', 300); await wait();
+phone.editTasks('edited meanwhile', 200); await wait();
+tablet.c.goOnline(); await wait(120);
+for (const d of [phone, tablet, fresh]) assert.equal(JSON.parse(d.cfg()).label, 'edited offline');
+
+// 14. editing the task list never disturbs the ticks
+assert.deepEqual(phone.keys(), ['2026-12-07|fajr']);
+assert.deepEqual(tablet.keys(), ['2026-12-07|fajr']);
+assert.equal(phone.app.sync.pending, false);
 
 // The money tracker's document in the same project was never touched.
 assert.deepEqual(cloud.server.get(MONEY), { json: '{"tx":[1]}' });

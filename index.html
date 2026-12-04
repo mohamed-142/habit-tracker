@@ -41,6 +41,7 @@
     <section class="view" id="view-today" aria-label="اليوم"></section>
     <section class="view" id="view-month" aria-label="الشهر" hidden></section>
     <section class="view" id="view-year" aria-label="السنة" hidden></section>
+    <section class="view" id="view-tasks" aria-label="المهام" hidden></section>
     <noscript><p class="banner">هذه الصفحة تحتاج JavaScript لتعمل.</p></noscript>
   </main>
 
@@ -48,13 +49,15 @@
     <button type="button" data-action="tab" data-view="today">اليوم</button>
     <button type="button" data-action="tab" data-view="month">الشهر</button>
     <button type="button" data-action="tab" data-view="year">السنة</button>
+    <button type="button" data-action="tab" data-view="tasks">المهام</button>
   </nav>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <input type="file" id="importFile" accept=".json,application/json" hidden>
 
   <script src="tasks.js"></script>
+  <script src="schedule.js"></script>
   <script src="app.js"></script>
-  <script type="module" src="sync.js?v=1"></script>
+  <script type="module" src="sync.js?v=2"></script>
 </body>
 </html>

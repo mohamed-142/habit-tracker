@@ -1,6 +1,6 @@
 // Cloud sync loader: Google sign-in + Firestore. The app (app.js) keeps working from localStorage;
 // the engine in sync-core.js mirrors every change to the signed-in account and brings it back on a fresh device.
-import { createEngine } from './sync-core.js?v=1';
+import { createEngine } from './sync-core.js?v=2';
 
 const app = window.HabitApp;
 const V = '12.4.0';

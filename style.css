@@ -377,6 +377,86 @@ body[data-view="month"] .topbar { max-width: 1900px; }
 .yp { text-align: end; font-weight: 700; }
 .yp.muted { color: var(--muted); font-weight: 400; font-size: 13px; }
 
+/* ---------- link button in the Today list ---------- */
+.task-row { display: flex; gap: 8px; align-items: stretch; }
+.task-row .task { flex: 1; min-width: 0; }
+.task-link {
+  flex: none;
+  width: 54px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--accent);
+}
+.task-link svg { width: 22px; height: 22px; }
+
+/* ---------- «المهام» screen ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+
+.task-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 16px;
+  font-weight: 500;
+}
+.task-edit .tname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-edit.dragging { border: 2px dashed var(--accent); background: var(--accent-soft); }
+.handle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none; /* the page must not scroll while a row is being dragged */
+}
+.handle svg { width: 22px; height: 22px; }
+.dragging .handle { cursor: grabbing; color: var(--accent); }
+.has-link { flex: none; display: grid; color: var(--accent); }
+.has-link svg { width: 18px; height: 18px; }
+.icon-btn.small { width: 44px; height: 44px; border: 0; background: none; color: var(--muted); }
+.icon-btn.small svg { width: 20px; height: 20px; }
+
+.task-form { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > span { color: var(--muted); font-size: 14px; font-weight: 600; }
+.field input, .field select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+}
+.alt { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; }
+.form-error { padding: 10px 14px; border-radius: 12px; background: var(--danger-bg); color: var(--danger-text); font-size: 14px; }
+.btn.danger { border-color: transparent; background: var(--danger-bg); color: var(--danger-text); }
+
 /* ---------- cloud sync ---------- */
 #syncHint:empty { display: none; }
 .syncwarn {

@@ -1,12 +1,15 @@
 'use strict';
 
-// Habit tracker. Data comes from tasks.js (TASKS, SCHEDULE, RANGE).
+// Habit tracker.
 // Ticks live in one localStorage entry: { "2027-01-15|fajr": true, ... }.
-// Every view reads and writes that same object.
+// The task list and weekly schedule live in another (see schedule.js); tasks.js is only the
+// default for a device that has never edited them. Every view reads the same two objects.
 
 (() => {
   const TICKS_KEY = 'habit-tracker:ticks:v1';
   const PREFS_KEY = 'habit-tracker:prefs:v1';
+  const CONFIG_KEY = 'habit-tracker:config:v1';
+  const S = HabitSchedule;
 
   const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const DAY_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
@@ -18,12 +21,10 @@
   const ICON_PREV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
   const ICON_NEXT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 
-  const TASK_BY_ID = new Map(TASKS.map((t) => [t.id, t]));
-  for (const [dow, ids] of Object.entries(SCHEDULE)) {
-    for (const id of ids) {
-      if (!TASK_BY_ID.has(id)) console.warn(`tasks.js: SCHEDULE[${dow}] uses unknown task id "${id}"`);
-    }
-  }
+  const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]; // the week as shown in pickers: Saturday first
+  const ICON_GRIP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
+  const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+  const ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></svg>';
 
   const $ = (sel) => document.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -117,6 +118,8 @@
   }
 
   let ticks = cleanTicks(readJson(TICKS_KEY)) || {};
+  // Tasks and schedule: what the user saved, or the default from tasks.js.
+  let config = S.normalize(readJson(CONFIG_KEY)) || S.seed(TASKS, SCHEDULE);
   let prefs = readJson(PREFS_KEY);
   if (!prefs || typeof prefs !== 'object' || !THEMES.includes(prefs.theme)) {
     // First visit: start from the device setting. After that only the button changes it.
@@ -133,11 +136,19 @@
   }
 
   // ---------- schedule + ticks ----------
-  const dueIds = (ds) => (SCHEDULE[parseYmd(ds).getDay()] || []).filter((id) => TASK_BY_ID.has(id));
+  const dueIds = (ds) => S.dueIds(config, ds);
   const isDue = (ds, id) => dueIds(ds).includes(id);
   const isDone = (ds, id) => ticks[`${ds}|${id}`] === true;
   const isFuture = (ds) => ds > todayStr();
   const pct = (a, b) => (b ? Math.round((a * 100) / b) : 0);
+
+  // Every change to the tasks or schedule is saved through here.
+  function saveConfig() {
+    const ok = writeJson(CONFIG_KEY, config);
+    try { localStorage.setItem(`${TICKS_KEY}:dirty`, '1'); } catch (e) { /* ignore */ }
+    if (bridge.onSave) bridge.onSave();
+    return ok;
+  }
 
   // Every change to the ticks is saved through here.
   function saveTicks() {
@@ -164,6 +175,17 @@
       writeJson(TICKS_KEY, ticks);
       render();
     },
+    // The tasks and schedule, for the account: the text to store and when it was last edited.
+    getConfig: () => ({ json: JSON.stringify(config), at: config.at }),
+    // A newer task list arrived from the account.
+    replaceConfig(json) {
+      let next = null;
+      try { next = S.normalize(JSON.parse(json)); } catch (e) { /* ignore */ }
+      if (!next) return;
+      config = next;
+      writeJson(CONFIG_KEY, config);
+      render();
+    },
     setSync(next) {
       sync = next;
       const box = $('#syncBox'); if (box) box.innerHTML = syncBox();
@@ -186,15 +208,11 @@
   const syncHint = () => (sync.state === 'out'
     ? '<button type="button" class="syncwarn" data-action="tab" data-view="year">البيانات على الجهاز ده بس. دوس هنا عشان تتحفظ على حسابك ‹</button>' : '');
 
-  // A task can be worded differently on some weekdays (nameByDay in tasks.js).
-  const DAY_LABEL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-  function taskName(task, ds) {
-    const by = task.nameByDay;
-    const dow = parseYmd(ds).getDay();
-    return by && by[dow] ? by[dow] : task.name;
-  }
+  // A task can be worded differently on some weekdays (nameByDay).
+  const nameOn = (task, dow) => (task.nameByDay && task.nameByDay[dow] ? task.nameByDay[dow] : task.name);
+  const taskName = (task, ds) => nameOn(task, parseYmd(ds).getDay());
   // For the Month row, which covers every weekday: "الجمعة: ٢٠٠٠ صلاة على النبي".
-  const nameNotes = (task) => Object.entries(task.nameByDay || {}).map(([dow, n]) => `${DAY_LABEL[dow]}: ${n}`);
+  const nameNotes = (task) => Object.entries(task.nameByDay || {}).map(([dow, n]) => `${DAY_NAMES[dow]}: ${n}`);
 
   // The one place a tick changes. Returns false when the change is not allowed.
   function setDone(ds, id, done) {
@@ -220,12 +238,14 @@
   }
 
   function monthStats(i) {
+    const { y, m } = fromIndex(i);
     let goal = 0;
     let total = 0;
-    for (const t of TASKS) {
-      const s = taskStats(i, t.id);
-      goal += s.goal;
-      total += s.total;
+    for (let d = 1, n = daysInMonth(y, m); d <= n; d++) {
+      const ds = dstr(y, m, d);
+      const ids = dueIds(ds);
+      goal += ids.length;
+      total += ids.filter((id) => isDone(ds, id)).length;
     }
     return { goal, total };
   }
@@ -236,6 +256,8 @@
     day: todayStr(),
     month: clamp(monthOf(todayStr()), RANGE_START, RANGE_END),
     scrollMonth: true, // jump the grid to today's column on next render
+    taskDay: new Date().getDay(), // the weekday shown on the «المهام» screen
+    editing: null, // the task form when open: { id: string | null, days: [0..6] }
   };
   let lastToday = state.day;
 
@@ -445,10 +467,16 @@
 
     const items = ids.map((id) => {
       const checked = isDone(ds, id);
-      return `<li><label class="task${checked ? ' done' : ''}${future ? ' locked' : ''}">
+      const task = config.tasks[id];
+      const name = taskName(task, ds);
+      // The link opens in a new tab and sits outside the label, so tapping it never ticks the task.
+      const link = task.link
+        ? `<a class="task-link" href="${esc(task.link)}" target="_blank" rel="noopener noreferrer" aria-label="فتح لينك ${esc(name)}">${ICON_LINK}</a>`
+        : '';
+      return `<li class="task-row"><label class="task${checked ? ' done' : ''}${future ? ' locked' : ''}">
         <input type="checkbox" class="cb" data-date="${ds}" data-id="${id}"${checked ? ' checked' : ''}${future ? ' disabled' : ''}>
-        <span>${esc(taskName(TASK_BY_ID.get(id), ds))}</span>
-      </label></li>`;
+        <span>${esc(name)}</span>
+      </label>${link}</li>`;
     }).join('');
 
     $('#view-today').innerHTML = `
@@ -495,7 +523,8 @@
     let body = '';
     let monthTotal = 0;
     let monthGoal = 0;
-    for (const task of TASKS) {
+    for (const id of S.monthRows(config, days.map((x) => x.ds))) {
+      const task = config.tasks[id];
       let total = 0;
       let goal = 0;
       let cells = '';
@@ -590,6 +619,104 @@
       <p class="hint">عدد العلامات المحفوظة: ${Object.keys(ticks).length}</p>`;
   }
 
+  // ---------- «المهام» screen: add, edit, delete, and drag to reorder ----------
+  let drag = null; // a row being dragged: { li, list, pointerId }
+
+  function renderTasks(force) {
+    const el = $('#view-tasks');
+    // Leave an open form or a row in mid-drag alone when something else redraws the page.
+    if (!force && (drag || (state.editing && el.querySelector('form[data-edit]')))) return;
+    if (state.editing) { el.innerHTML = taskForm(); return; }
+
+    const ids = S.versionFor(config, todayStr()).days[state.taskDay];
+    const chips = WEEK_ORDER.map((d) => `<button type="button" class="chip${d === state.taskDay ? ' on' : ''}" data-action="task-day" data-dow="${d}" aria-pressed="${d === state.taskDay}">${DAY_NAMES[d]}</button>`).join('');
+    const rows = ids.map((id) => {
+      const task = config.tasks[id];
+      const name = esc(nameOn(task, state.taskDay));
+      return `<li class="task-edit" data-id="${id}">
+        <button type="button" class="handle" aria-label="ترتيب ${name}: اسحب، أو استخدم السهمين لأعلى ولأسفل">${ICON_GRIP}</button>
+        <span class="tname">${name}</span>
+        ${task.link ? `<span class="has-link" title="فيها لينك">${ICON_LINK}</span>` : ''}
+        <button type="button" class="icon-btn small" data-action="task-edit" data-id="${id}" aria-label="تعديل ${name}">${ICON_EDIT}</button>
+      </li>`;
+    }).join('');
+
+    el.innerHTML = `
+      <h2 class="section-title">المهام</h2>
+      <p class="hint">اختر اليوم، ثم اسحب المهمة من المقبض لترتيبها في ذلك اليوم. أي تعديل يبدأ من النهارده، والأيام اللي فاتت بتفضل زي ما هي.</p>
+      <div class="chips">${chips}</div>
+      <ul class="tasks" id="sortList">${rows}</ul>
+      ${ids.length ? '' : '<p class="hint">لا توجد مهام في هذا اليوم.</p>'}
+      <button type="button" class="btn primary" data-action="task-new">+ مهمة جديدة</button>`;
+  }
+
+  function taskForm() {
+    const { id, days } = state.editing;
+    const task = id ? config.tasks[id] : { name: '', link: '' };
+    const altDay = task.nameByDay ? Object.keys(task.nameByDay)[0] : '';
+    const altName = altDay !== '' ? task.nameByDay[altDay] : '';
+    const chips = WEEK_ORDER.map((d) => `<button type="button" class="chip${days.includes(d) ? ' on' : ''}" data-action="form-day" data-dow="${d}" aria-pressed="${days.includes(d)}">${DAY_NAMES[d]}</button>`).join('');
+    const options = WEEK_ORDER.map((d) => `<option value="${d}"${String(d) === String(altDay) ? ' selected' : ''}>${DAY_NAMES[d]}</option>`).join('');
+    return `<form class="task-form" data-edit novalidate>
+      <h2 class="section-title">${id ? 'تعديل مهمة' : 'مهمة جديدة'}</h2>
+      <label class="field"><span>الاسم</span>
+        <input type="text" name="name" maxlength="${S.MAX_NAME}" value="${esc(task.name)}" autocomplete="off" enterkeyhint="done"></label>
+      <div class="field"><span>الأيام</span><div class="chips">${chips}</div></div>
+      <label class="field"><span>لينك (اختياري)</span>
+        <input type="url" name="link" inputmode="url" dir="ltr" placeholder="https://quran.com/18" value="${esc(task.link || '')}" autocomplete="off" autocapitalize="off"></label>
+      <div class="field"><span>اسم مختلف ليوم معين (اختياري)</span>
+        <div class="alt">
+          <select name="altDay" aria-label="اليوم"><option value="">بدون</option>${options}</select>
+          <input type="text" name="altName" maxlength="${S.MAX_NAME}" value="${esc(altName)}" placeholder="الاسم في ذلك اليوم" aria-label="الاسم في ذلك اليوم" autocomplete="off">
+        </div>
+      </div>
+      <p class="form-error" id="formError" role="alert" hidden></p>
+      <div class="row">
+        <button type="submit" class="btn primary">حفظ</button>
+        <button type="button" class="btn" data-action="form-cancel">إلغاء</button>
+      </div>
+      ${id ? '<button type="button" class="btn danger" data-action="task-delete">مسح المهمة</button>' : ''}
+    </form>`;
+  }
+
+  function submitTaskForm(form) {
+    const error = (msg, field) => {
+      const box = $('#formError');
+      box.textContent = msg;
+      box.hidden = false;
+      if (field) form.elements[field].focus();
+    };
+    const altDay = form.elements.altDay.value;
+    const altName = form.elements.altName.value.trim();
+    if ((altDay === '') !== (altName === '')) {
+      return error('للاسم المختلف: اختر اليوم واكتب الاسم، أو اترك الاتنين فاضيين.', altDay === '' ? 'altDay' : 'altName');
+    }
+    const result = S.saveTask(config, todayStr(), {
+      id: state.editing.id,
+      name: form.elements.name.value,
+      days: state.editing.days,
+      link: form.elements.link.value,
+      nameByDay: altDay === '' ? null : { [altDay]: altName },
+    });
+    if (result.error === 'name') return error('اكتب اسم المهمة.', 'name');
+    if (result.error === 'days') return error('اختر يومًا واحدًا على الأقل.');
+    if (result.error === 'link') return error('اللينك غير صحيح. مثال: https://quran.com/18', 'link');
+    config = result.cfg;
+    const saved = saveConfig();
+    state.editing = null;
+    render();
+    toast(saved ? 'تم الحفظ' : 'تم الحفظ لكن تعذّر التخزين على هذا الجهاز');
+  }
+
+  // Save the order the rows are in now (after a drag or an arrow key).
+  function commitOrder() {
+    const ids = [...document.querySelectorAll('#sortList > li')].map((li) => li.dataset.id);
+    const next = S.reorder(config, todayStr(), state.taskDay, ids);
+    if (next === config) return;
+    config = next;
+    saveConfig();
+  }
+
   function scrollGridToToday() {
     const wrap = $('#view-month .grid-wrap');
     if (!wrap) return;
@@ -603,7 +730,8 @@
     renderToday();
     renderMonth();
     renderYear();
-    for (const v of ['today', 'month', 'year']) $(`#view-${v}`).hidden = v !== state.view;
+    renderTasks();
+    for (const v of ['today', 'month', 'year', 'tasks']) $(`#view-${v}`).hidden = v !== state.view;
     for (const b of document.querySelectorAll('.tabbar button')) {
       if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
@@ -642,7 +770,7 @@
       app: 'habit-tracker',
       version: 1,
       exportedAt: new Date().toISOString(),
-      tasks: TASKS.map((t) => ({ id: t.id, name: t.name, ...(t.nameByDay ? { nameByDay: t.nameByDay } : {}) })), // for humans; import ignores it
+      config, // the tasks and weekly schedule
       ticks,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -672,11 +800,15 @@
     const before = Object.keys(ticks).length;
     const after = Object.keys(incoming).length;
     const ok = window.confirm(ar(
-      `سيتم استبدال بياناتك الحالية (${before} علامة) ببيانات الملف (${after} علامة).\n` +
+      `سيتم استبدال بياناتك الحالية (${before} علامة) ببيانات الملف (${after} علامة)، ومعها قائمة المهام لو الملف فيه قائمة.\n` +
       'لا يمكن التراجع عن ذلك. هل تريد المتابعة؟'
     ));
     if (!ok) return;
     ticks = incoming;
+    // A backup made after the «المهام» screen existed also carries the task list.
+    const cfg = S.normalize(data.config);
+    if (cfg) { config = cfg; config.at = Math.max(Date.now(), cfg.at + 1); saveConfig(); }
+    state.editing = null;
     const saved = saveTicks();
     render();
     toast(saved ? `تم الاستيراد: ${after} علامة` : 'تم الاستيراد لكن تعذّر الحفظ على هذا الجهاز');
@@ -723,6 +855,36 @@
         writeJson(PREFS_KEY, prefs);
         applyTheme();
         return;
+      case 'task-day': state.taskDay = Number(btn.dataset.dow); break;
+      case 'task-new':
+        state.editing = { id: null, days: [state.taskDay] };
+        renderTasks(true);
+        $('#view-tasks input[name="name"]').focus();
+        window.scrollTo(0, 0);
+        return;
+      case 'task-edit':
+        state.editing = { id: btn.dataset.id, days: S.daysOf(config, todayStr(), btn.dataset.id) };
+        renderTasks(true);
+        window.scrollTo(0, 0);
+        return;
+      case 'form-day': {
+        const d = Number(btn.dataset.dow);
+        const list = state.editing.days;
+        const on = !list.includes(d);
+        if (on) list.push(d); else list.splice(list.indexOf(d), 1);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', String(on));
+        return;
+      }
+      case 'form-cancel': state.editing = null; break;
+      case 'task-delete': {
+        const task = config.tasks[state.editing.id];
+        if (!window.confirm(ar(`مسح «${task.name}»؟\nهتختفي من النهارده وطالع. الأيام اللي فاتت وعلاماتها هتفضل زي ما هي.`))) return;
+        config = S.deleteTask(config, todayStr(), task.id);
+        saveConfig();
+        state.editing = null;
+        break;
+      }
       case 'sync-in': if (bridge.signIn) bridge.signIn(); return;
       case 'sync-out': if (bridge.signOut) bridge.signOut(); return;
       case 'export': exportBackup(); return;
@@ -736,6 +898,63 @@
     const file = e.target.files && e.target.files[0];
     e.target.value = ''; // so picking the same file again still fires
     if (file) importBackup(file);
+  });
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form[data-edit]');
+    if (!form) return;
+    e.preventDefault();
+    submitTaskForm(form);
+  });
+
+  // Drag a row by its handle to reorder that day's tasks. Works with a finger or a mouse.
+  document.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest && e.target.closest('#sortList .handle');
+    if (!handle || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const li = handle.closest('li');
+    drag = { li, list: li.parentElement, pointerId: e.pointerId };
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    li.classList.add('dragging');
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    // Put the row before the first other row whose middle is below the pointer.
+    let before = null;
+    for (const row of drag.list.children) {
+      if (row === drag.li) continue;
+      const r = row.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) { before = row; break; }
+    }
+    if (before !== drag.li.nextElementSibling) drag.list.insertBefore(drag.li, before);
+    // Near the top or bottom edge: scroll so a long list can be reordered end to end.
+    if (e.clientY < 70) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 130) window.scrollBy(0, 14);
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.li.classList.remove('dragging');
+    drag = null;
+    commitOrder();
+    render();
+  };
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  // Same thing from the keyboard: focus a handle, then arrow up or down.
+  document.addEventListener('keydown', (e) => {
+    const handle = e.target.closest && e.target.closest('#sortList .handle');
+    if (!handle || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const li = handle.closest('li');
+    const other = e.key === 'ArrowUp' ? li.previousElementSibling : li.nextElementSibling;
+    if (!other) return;
+    li.parentElement.insertBefore(li, e.key === 'ArrowUp' ? other : other.nextElementSibling);
+    const id = li.dataset.id;
+    commitOrder();
+    render();
+    const again = document.querySelector(`#sortList > li[data-id="${id}"] .handle`);
+    if (again) again.focus();
   });
 
   // Chart readout: works with a finger or a mouse.
