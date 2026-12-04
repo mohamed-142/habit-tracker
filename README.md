@@ -15,7 +15,10 @@ No framework, no build step, no dependencies. UI is Arabic, right-to-left.
   or a different name on one weekday. Edits apply from today on; earlier days keep the
   schedule they had, so old months keep their goals and percentages.
 - **السنة (Year)** – one row per month with its overall %. Tap a month to open it.
-  Export / import backup buttons are here too.
+  Below it, **الإنجازات**: tasks marked "finished for good" (a course, a playlist), grouped
+  by the year they were finished in. A finished task leaves the schedule from the next day.
+- **الإعدادات (Settings)**, from the button at the top – sign in to save to your account,
+  and export / import a backup file.
 
 ## Files
 
@@ -54,7 +57,7 @@ Ticks are saved in the browser's `localStorage`, on that device only, under the 
 
 Dates are local dates (not UTC), so a day changes at your local midnight.
 
-Without cloud sync (see below), to move data between phone and laptop: **السنة → تصدير نسخة احتياطية**
+Without cloud sync (see below), to move data between phone and laptop: **الإعدادات → تصدير نسخة احتياطية**
 on one device, send yourself the JSON file, then **استيراد نسخة احتياطية** on the other.
 Import replaces everything on that device and asks first.
 
@@ -62,7 +65,7 @@ Clearing the browser's site data deletes the ticks, so export a backup now and t
 
 ## Cloud sync (optional)
 
-Sign in with Google under **السنة → الحفظ على حسابك**. After that every tick is saved to
+Sign in with Google under **الإعدادات → الحفظ على حسابك**. After that every tick is saved to
 your account, shows up on your other devices, and comes back if a device is wiped.
 Without signing in the app works exactly as before, from `localStorage` only.
 

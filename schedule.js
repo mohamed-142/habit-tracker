@@ -5,7 +5,8 @@
 //   {
 //     v: 1,
 //     at: 1765000000000,          // when it was last edited (0 = the untouched default from tasks.js)
-//     tasks: { fajr: { id: 'fajr', name: '…', link?: 'https://…', nameByDay?: { 5: '…' }, deleted?: true } },
+//     tasks: { fajr: { id: 'fajr', name: '…', link?: 'https://…', nameByDay?: { 5: '…' }, deleted?: true,
+//                      completed?: '2027-03-01' } },   // completed = finished for good on that day
 //     versions: [                 // the weekly schedule over time, oldest first
 //       { from: '0000-01-01', days: { 0: ['fajr', …], …, 6: […] } },
 //       { from: '2026-12-04', days: { … } },   // an edit made on 4 Dec 2026
@@ -52,6 +53,7 @@ const HabitSchedule = (() => {
       if (Object.keys(by).length) task.nameByDay = by;
     }
     if (raw.deleted === true) task.deleted = true;
+    if (typeof raw.completed === 'string' && DATE_RE.test(raw.completed)) task.completed = raw.completed;
     return task;
   }
 
@@ -91,13 +93,25 @@ const HabitSchedule = (() => {
   // The weekdays a task is on, as of `today`.
   const daysOf = (cfg, today, id) => { const v = versionFor(cfg, today); return DOWS.filter((d) => v.days[d].includes(id)); };
 
+  const nextDay = (ds) => {
+    const [y, m, d] = ds.split('-').map(Number);
+    const t = new Date(y, m - 1, d + 1);
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  };
+
   // Every edit returns a new config; the one passed in is not changed.
-  // newVersion: the edit changes which tasks are due or their order, so it must start today.
-  function edit(cfg, today, newVersion, fn) {
+  // schedule = true: the edit changes which tasks are due or their order. It starts on `from`:
+  // a version beginning that day is made if there is none, and fn runs on it and on every later
+  // version (there can be one for tomorrow, when a task was finished today).
+  function edit(cfg, from, schedule, fn) {
     const c = clone(cfg);
-    let v = c.versions[c.versions.length - 1];
-    if (newVersion && v.from < today) { v = { from: today, days: clone(v.days) }; c.versions.push(v); }
-    fn(c, v);
+    if (schedule) {
+      if (!c.versions.some((v) => v.from === from)) {
+        c.versions.push({ from, days: clone(versionFor(c, from).days) });
+        c.versions.sort((a, b) => (a.from < b.from ? -1 : 1));
+      }
+      for (const v of c.versions) if (v.from >= from) fn(c, v);
+    } else fn(c, null);
     c.at = Math.max(Date.now(), cfg.at + 1);
     return c;
   }
@@ -138,12 +152,44 @@ const HabitSchedule = (() => {
     });
   }
 
+  // Finished for good (a course, a playlist): kept as an achievement with the day it was finished.
+  // It stays on the schedule for that day, so the last tick still counts, and is gone from the next day.
+  function completeTask(cfg, today, id) {
+    if (!cfg.tasks[id]) return cfg;
+    return edit(cfg, nextDay(today), true, (c, v) => {
+      for (const d of DOWS) v.days[d] = v.days[d].filter((x) => x !== id);
+      c.tasks[id].completed = today;
+    });
+  }
+
+  // Undo "finished": back on the weekdays it had last, at the end of each day.
+  function restoreTask(cfg, today, id) {
+    if (!cfg.tasks[id]) return cfg;
+    let days = [];
+    for (let i = cfg.versions.length - 1; i >= 0 && !days.length; i--) {
+      days = DOWS.filter((d) => cfg.versions[i].days[d].includes(id));
+    }
+    return edit(cfg, today, true, (c, v) => {
+      for (const d of days) if (!v.days[d].includes(id)) v.days[d].push(id);
+      delete c.tasks[id].completed;
+      delete c.tasks[id].deleted;
+    });
+  }
+
+  // Finished tasks, newest first.
+  const achievements = (cfg) => Object.values(cfg.tasks).filter((t) => t.completed)
+    .sort((a, b) => (a.completed < b.completed ? 1 : a.completed > b.completed ? -1 : 0));
+
   // New order for one weekday. `ids` must be the same tasks that day already has.
   function reorder(cfg, today, dow, ids) {
     const cur = versionFor(cfg, today).days[dow];
     const next = ids.filter((id, i) => cur.includes(id) && ids.indexOf(id) === i);
     if (next.length !== cur.length || next.every((id, i) => id === cur[i])) return cfg;
-    return edit(cfg, today, true, (c, v) => { v.days[dow] = next; });
+    // A later version may hold slightly different tasks: order the ones it shares, keep the rest after.
+    return edit(cfg, today, true, (c, v) => {
+      const here = v.days[dow];
+      v.days[dow] = next.filter((id) => here.includes(id)).concat(here.filter((id) => !next.includes(id)));
+    });
   }
 
   // Rows for a Month grid: every task due at least once on the given dates, in a sensible order.
@@ -168,5 +214,5 @@ const HabitSchedule = (() => {
     return seen.slice().sort((a, b) => s.get(a) - s.get(b) || seen.indexOf(a) - seen.indexOf(b));
   }
 
-  return { BEGINNING, MAX_NAME, cleanLink, seed, normalize, versionFor, dueIds, daysOf, saveTask, deleteTask, reorder, monthRows };
+  return { BEGINNING, MAX_NAME, cleanLink, seed, normalize, versionFor, dueIds, daysOf, saveTask, deleteTask, completeTask, restoreTask, achievements, reorder, monthRows };
 })();

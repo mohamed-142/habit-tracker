@@ -30,7 +30,10 @@
 <body>
   <header class="topbar">
     <h1>متتبّع العادات</h1>
-    <button type="button" class="btn small" id="themeBtn" data-action="theme" aria-label="تبديل المظهر"></button>
+    <div class="top-actions">
+      <button type="button" class="btn small" id="themeBtn" data-action="theme" aria-label="تبديل المظهر"></button>
+      <button type="button" class="btn small" data-action="tab" data-view="settings">الإعدادات</button>
+    </div>
   </header>
 
   <p class="banner" id="storageWarning" hidden>
@@ -42,6 +45,7 @@
     <section class="view" id="view-month" aria-label="الشهر" hidden></section>
     <section class="view" id="view-year" aria-label="السنة" hidden></section>
     <section class="view" id="view-tasks" aria-label="المهام" hidden></section>
+    <section class="view" id="view-settings" aria-label="الإعدادات" hidden></section>
     <noscript><p class="banner">هذه الصفحة تحتاج JavaScript لتعمل.</p></noscript>
   </main>
 

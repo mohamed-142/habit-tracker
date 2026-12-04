@@ -73,6 +73,32 @@ assert.equal(S.monthRows(base, dec)[0], 'fajr');
 assert.equal(S.monthRows(base, dec).at(-1), 'qiyam', 'the task that ends every day is the last row');
 assert.equal(new Set(rowsDec).size, rowsDec.length);
 
+// finished for good: off the schedule from that day, listed as an achievement, and can be undone
+const cfg4 = S.completeTask(cfg3, '2026-12-22', 'sheikh_karim');   // a Tuesday task
+assert.ok(S.dueIds(cfg4, '2026-12-15').includes('sheikh_karim'), 'earlier Tuesdays keep it');
+assert.ok(S.dueIds(cfg4, '2026-12-22').includes('sheikh_karim'), 'still there on the day it was finished');
+assert.ok(!S.dueIds(cfg4, '2026-12-29').includes('sheikh_karim'), 'gone from the next day');
+assert.ok(!S.dueIds(cfg4, '2027-01-05').includes('sheikh_karim'));
+// edits made later the same day apply to that day AND keep the task finished afterwards
+const sameDay = S.saveTask(cfg4, '2026-12-22', { name: 'جديدة', days: [2] });
+assert.ok(S.dueIds(sameDay.cfg, '2026-12-22').includes(sameDay.id));
+assert.ok(S.dueIds(sameDay.cfg, '2026-12-29').includes(sameDay.id));
+assert.ok(!S.dueIds(sameDay.cfg, '2026-12-29').includes('sheikh_karim'));
+const tue = S.dueIds(sameDay.cfg, '2026-12-22');
+const flipped = S.reorder(sameDay.cfg, '2026-12-22', 2, [...tue].reverse());
+assert.deepEqual(S.dueIds(flipped, '2026-12-22'), [...tue].reverse());
+assert.deepEqual(S.dueIds(flipped, '2026-12-29'), [...tue].reverse().filter((id) => id !== 'sheikh_karim'), 'same order next week, minus the finished task');
+assert.equal(cfg4.tasks.sheikh_karim.completed, '2026-12-22');
+assert.deepEqual(S.achievements(cfg4).map((t) => t.id), ['sheikh_karim']);
+assert.deepEqual(S.achievements(S.completeTask(cfg4, '2027-02-01', 'reading')).map((t) => t.id), ['reading', 'sheikh_karim'], 'newest first');
+assert.equal(S.normalize(JSON.parse(JSON.stringify(cfg4))).tasks.sheikh_karim.completed, '2026-12-22', 'survives save and load');
+assert.ok(S.monthRows(cfg4, dec).includes('sheikh_karim'), 'still a row in the month it was done in');
+const cfg5 = S.restoreTask(cfg4, '2026-12-29', 'sheikh_karim');
+assert.equal(cfg5.tasks.sheikh_karim.completed, undefined);
+assert.deepEqual(S.daysOf(cfg5, '2026-12-29', 'sheikh_karim'), [2], 'back on its old weekday');
+assert.ok(S.dueIds(cfg5, '2026-12-29').includes('sheikh_karim'));
+assert.deepEqual(S.achievements(cfg5), []);
+
 // validation
 assert.equal(S.saveTask(base, FRI, { name: '   ', days: [1] }).error, 'name');
 assert.equal(S.saveTask(base, FRI, { name: 'x', days: [] }).error, 'days');

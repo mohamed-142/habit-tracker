@@ -206,7 +206,7 @@
     return `<p class="syncnote">${msg}</p>`;
   }
   const syncHint = () => (sync.state === 'out'
-    ? '<button type="button" class="syncwarn" data-action="tab" data-view="year">البيانات على الجهاز ده بس. دوس هنا عشان تتحفظ على حسابك ‹</button>' : '');
+    ? '<button type="button" class="syncwarn" data-action="tab" data-view="settings">البيانات على الجهاز ده بس. دوس هنا عشان تتحفظ على حسابك ‹</button>' : '');
 
   // A task can be worded differently on some weekdays (nameByDay).
   const nameOn = (task, dow) => (task.nameByDay && task.nameByDay[dow] ? task.nameByDay[dow] : task.name);
@@ -608,9 +608,38 @@
       <p class="hint">نسبة الإنجاز الكلية لكل شهر. اضغط على الشهر لفتحه.</p>
       <ul class="year">${rows}</ul>
       ${yearChart()}
-      <h2 class="section-title">الحفظ على حسابك</h2>
+      ${achievementsHtml()}`;
+  }
+
+  // Tasks finished for good, grouped by the year they were finished in.
+  function achievementsHtml() {
+    const done = S.achievements(config);
+    if (!done.length) {
+      return `<h2 class="section-title">الإنجازات</h2>
+        <p class="hint">لما تخلّص حاجة للأبد (كورس، بلاي ليست، كتاب) افتحها من شاشة «المهام» ودوس «خلّصتها للأبد». هتتشال من الأيام وتتسجّل هنا.</p>`;
+    }
+    const times = {}; // how many days each task was ticked
+    for (const key of Object.keys(ticks)) { const id = key.slice(11); times[id] = (times[id] || 0) + 1; }
+    const years = [...new Set(done.map((t) => t.completed.slice(0, 4)))];
+    return `<h2 class="section-title">الإنجازات</h2>` + years.map((y) => {
+      const list = done.filter((t) => t.completed.startsWith(y));
+      const items = list.map((t) => `<li class="ach">
+          <span class="ach-mark" aria-hidden="true">✓</span>
+          <span class="ach-text"><b>${esc(t.name)}</b><small>خلصت يوم ${formatLong(t.completed)} · اتعملت ${times[t.id] || 0} يوم</small></span>
+          ${t.link ? `<a class="task-link" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer" aria-label="فتح لينك ${esc(t.name)}">${ICON_LINK}</a>` : ''}
+          <button type="button" class="btn small" data-action="task-restore" data-id="${t.id}">تراجع</button>
+        </li>`).join('');
+      return `<h3 class="ach-year">${y} <small>(${list.length})</small></h3><ul class="ach-list">${items}</ul>`;
+    }).join('');
+  }
+
+  // ---------- settings screen: account, backup ----------
+  function renderSettings() {
+    $('#view-settings').innerHTML = `
+      <h2 class="section-title">الإعدادات</h2>
+      <h3 class="sub-title">الحفظ على حسابك</h3>
       <div class="sync-card" id="syncBox">${syncBox()}</div>
-      <h2 class="section-title">النسخ الاحتياطي</h2>
+      <h3 class="sub-title">النسخ الاحتياطي</h3>
       <p class="hint">نسخة يدوية في ملف، كاحتياط إضافي: صدّر ملفًا هنا، وتقدر تستورده على أي جهاز.</p>
       <div class="row">
         <button type="button" class="btn primary" data-action="export">تصدير نسخة احتياطية</button>
@@ -628,7 +657,8 @@
     if (!force && (drag || (state.editing && el.querySelector('form[data-edit]')))) return;
     if (state.editing) { el.innerHTML = taskForm(); return; }
 
-    const ids = S.versionFor(config, todayStr()).days[state.taskDay];
+    // A task finished today stays due today (so its last tick counts) but no longer belongs in this list.
+    const ids = S.versionFor(config, todayStr()).days[state.taskDay].filter((id) => !config.tasks[id].completed);
     const chips = WEEK_ORDER.map((d) => `<button type="button" class="chip${d === state.taskDay ? ' on' : ''}" data-action="task-day" data-dow="${d}" aria-pressed="${d === state.taskDay}">${DAY_NAMES[d]}</button>`).join('');
     const rows = ids.map((id) => {
       const task = config.tasks[id];
@@ -675,7 +705,9 @@
         <button type="submit" class="btn primary">حفظ</button>
         <button type="button" class="btn" data-action="form-cancel">إلغاء</button>
       </div>
-      ${id ? '<button type="button" class="btn danger" data-action="task-delete">مسح المهمة</button>' : ''}
+      ${id ? `<button type="button" class="btn finish" data-action="task-complete">✓ خلّصتها للأبد</button>
+      <p class="hint">للحاجات اللي ليها نهاية (كورس، بلاي ليست): هتتشال من الأيام من بكرة وتتسجّل في إنجازاتك في صفحة «السنة».</p>
+      <button type="button" class="btn danger" data-action="task-delete">مسح المهمة</button>` : ''}
     </form>`;
   }
 
@@ -710,8 +742,9 @@
 
   // Save the order the rows are in now (after a drag or an arrow key).
   function commitOrder() {
-    const ids = [...document.querySelectorAll('#sortList > li')].map((li) => li.dataset.id);
-    const next = S.reorder(config, todayStr(), state.taskDay, ids);
+    const shown = [...document.querySelectorAll('#sortList > li')].map((li) => li.dataset.id);
+    const hidden = S.versionFor(config, todayStr()).days[state.taskDay].filter((id) => !shown.includes(id)); // finished today
+    const next = S.reorder(config, todayStr(), state.taskDay, shown.concat(hidden));
     if (next === config) return;
     config = next;
     saveConfig();
@@ -731,8 +764,9 @@
     renderMonth();
     renderYear();
     renderTasks();
-    for (const v of ['today', 'month', 'year', 'tasks']) $(`#view-${v}`).hidden = v !== state.view;
-    for (const b of document.querySelectorAll('.tabbar button')) {
+    renderSettings();
+    for (const v of ['today', 'month', 'year', 'tasks', 'settings']) $(`#view-${v}`).hidden = v !== state.view;
+    for (const b of document.querySelectorAll('.tabbar button, .topbar [data-view]')) {
       if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     }
@@ -883,6 +917,23 @@
         config = S.deleteTask(config, todayStr(), task.id);
         saveConfig();
         state.editing = null;
+        break;
+      }
+      case 'task-complete': {
+        const task = config.tasks[state.editing.id];
+        if (!window.confirm(ar(`خلّصت «${task.name}» للأبد؟\nهتتشال من الأيام من بكرة، وتتسجّل في إنجازاتك. تقدر تتراجع من صفحة «السنة».`))) return;
+        config = S.completeTask(config, todayStr(), task.id);
+        saveConfig();
+        state.editing = null;
+        render();
+        toast('مبروك! اتسجّلت في إنجازاتك');
+        return;
+      }
+      case 'task-restore': {
+        const task = config.tasks[btn.dataset.id];
+        if (!task || !window.confirm(ar(`ترجّع «${task.name}» للأيام تاني؟ هتتشال من الإنجازات.`))) return;
+        config = S.restoreTask(config, todayStr(), task.id);
+        saveConfig();
         break;
       }
       case 'sync-in': if (bridge.signIn) bridge.signIn(); return;
