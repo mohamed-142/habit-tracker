@@ -376,6 +376,32 @@ body[data-view="month"] .topbar { max-width: 1900px; }
 .yp { text-align: end; font-weight: 700; }
 .yp.muted { color: var(--muted); font-weight: 400; font-size: 13px; }
 
+/* ---------- cloud sync ---------- */
+#syncHint:empty { display: none; }
+.syncwarn {
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 14px;
+  text-align: start;
+}
+.sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.syncnote { color: var(--muted); font-size: 14px; }
+.syncline { display: flex; flex-direction: column; gap: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.syncline .ok { color: var(--accent); font-weight: 600; }
+.syncline .wait { color: var(--danger-text); font-weight: 600; }
+
 /* ---------- toast ---------- */
 .toast {
   position: fixed;

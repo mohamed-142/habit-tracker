@@ -21,6 +21,7 @@ No framework, no build step, no dependencies. UI is Arabic, right-to-left.
 | `style.css` | Styles, light + dark theme |
 | `app.js` | All logic |
 | `tasks.js` | **Your schedule – the only file you normally edit** |
+| `sync.js`, `sync-core.js`, `firebase-config.js` | Optional cloud sync (Google sign-in + Firestore) |
 | `manifest.json`, `icons/` | "Add to Home Screen" support |
 
 ## Change the schedule
@@ -53,11 +54,40 @@ Ticks are saved in the browser's `localStorage`, on that device only, under the 
 
 Dates are local dates (not UTC), so a day changes at your local midnight.
 
-There is no sync. To move data between phone and laptop: **السنة → تصدير نسخة احتياطية**
+Without cloud sync (see below), to move data between phone and laptop: **السنة → تصدير نسخة احتياطية**
 on one device, send yourself the JSON file, then **استيراد نسخة احتياطية** on the other.
 Import replaces everything on that device and asks first.
 
 Clearing the browser's site data deletes the ticks, so export a backup now and then.
+
+## Cloud sync (optional)
+
+Sign in with Google under **السنة → الحفظ على حسابك**. After that every tick is saved to
+your account, shows up on your other devices, and comes back if a device is wiped.
+Without signing in the app works exactly as before, from `localStorage` only.
+
+- `firebase-config.js` – which Firebase project to use. It is the same project as the
+  money tracker (`money-tracker-faabf`), so one Google account covers both apps.
+- `sync.js` – loads the Firebase SDK from Google's CDN and starts the engine.
+- `sync-core.js` – the sync logic. Test it with `node tests/sync.test.mjs`.
+
+Data lives in Firestore under `users/{uid}/habit-chunks`, one small document per month.
+The money tracker uses `users/{uid}/chunks`; the two never touch each other.
+
+Firestore rules needed (Firebase console → Firestore Database → Rules):
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+
+The site's domain must be listed under Authentication → Settings → Authorized domains.
 
 ## Run locally
 

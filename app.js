@@ -35,7 +35,9 @@
   function arabize(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (/[0-9%]/.test(node.nodeValue)) node.nodeValue = ar(node.nodeValue);
+      if (!/[0-9%]/.test(node.nodeValue)) continue;
+      if (node.parentElement && node.parentElement.closest('[data-latin]')) continue; // e.g. the account email
+      node.nodeValue = ar(node.nodeValue);
     }
   }
 
@@ -137,13 +139,60 @@
   const isFuture = (ds) => ds > todayStr();
   const pct = (a, b) => (b ? Math.round((a * 100) / b) : 0);
 
+  // Every change to the ticks is saved through here.
+  function saveTicks() {
+    const ok = writeJson(TICKS_KEY, ticks);
+    // Stays set until the cloud confirms it has this change (sync-core.js clears it).
+    try { localStorage.setItem(`${TICKS_KEY}:dirty`, '1'); } catch (e) { /* ignore */ }
+    if (bridge.onSave) bridge.onSave();
+    return ok;
+  }
+
+  // ---------- cloud sync bridge ----------
+  // sync.js (a separate module) signs the user in and mirrors the ticks to their account.
+  // This file only shows the status and hands data in and out; it works the same if sync.js never loads.
+  let sync = { state: 'loading' }; // loading | unset | error | out | in (+ email, pending)
+  const bridge = window.HabitApp = {
+    KEY: TICKS_KEY,
+    get: () => ticks,
+    normalize: (raw) => cleanTicks(raw) || {},
+    toast: (m) => toast(m),
+    onSave: null, signIn: null, signOut: null,
+    // New data arrived from the account: keep it and redraw.
+    replace(raw) {
+      ticks = cleanTicks(raw) || {};
+      writeJson(TICKS_KEY, ticks);
+      render();
+    },
+    setSync(next) {
+      sync = next;
+      const box = $('#syncBox'); if (box) box.innerHTML = syncBox();
+      const hint = $('#syncHint'); if (hint) hint.innerHTML = syncHint();
+    },
+  };
+  setTimeout(() => { if (sync.state === 'loading') bridge.setSync({ state: 'error' }); }, 15000);
+
+  function syncBox() {
+    const s = sync;
+    if (s.state === 'in') return `
+      <div class="syncline"><b dir="ltr" data-latin>${esc(s.email || '')}</b><span class="${s.pending ? 'wait' : 'ok'}">${s.pending ? 'في تغييرات مستنية النت' : 'كل حاجة محفوظة على حسابك'}</span></div>
+      <button type="button" class="btn" data-action="sync-out">تسجيل الخروج</button>`;
+    if (s.state === 'out') return `
+      <p class="syncnote">البيانات دلوقتي على الجهاز ده بس. سجّل الدخول مرة واحدة وكل علامة هتتحفظ لوحدها على حسابك، وتظهر على أجهزتك التانية، وترجع لو اتمسحت من الجهاز.</p>
+      <button type="button" class="btn primary" data-action="sync-in">تسجيل الدخول بجوجل</button>`;
+    const msg = { loading: 'جاري التحميل…', unset: 'الحفظ على الحساب لسه مش متظبط.', error: 'الحفظ على الحساب مش متاح دلوقتي. افتح التطبيق تاني والنت شغال.' }[s.state];
+    return `<p class="syncnote">${msg}</p>`;
+  }
+  const syncHint = () => (sync.state === 'out'
+    ? '<button type="button" class="syncwarn" data-action="tab" data-view="year">البيانات على الجهاز ده بس. دوس هنا عشان تتحفظ على حسابك ‹</button>' : '');
+
   // The one place a tick changes. Returns false when the change is not allowed.
   function setDone(ds, id, done) {
     if (isFuture(ds) || !isDue(ds, id)) return false;
     const key = `${ds}|${id}`;
     if (done) ticks[key] = true;
     else delete ticks[key];
-    if (!writeJson(TICKS_KEY, ticks)) toast('تعذّر الحفظ — العلامة لن تبقى بعد إعادة التحميل');
+    if (!saveTicks()) toast('تعذّر الحفظ — العلامة لن تبقى بعد إعادة التحميل');
     return true;
   }
 
@@ -403,6 +452,7 @@
         <button type="button" class="icon-btn" data-action="next-day" aria-label="اليوم التالي"${ds >= max ? ' disabled' : ''}>${ICON_NEXT}</button>
       </div>
       ${ds !== t ? '<button type="button" class="btn link" data-action="go-today">الرجوع إلى اليوم</button>' : ''}
+      <div id="syncHint">${syncHint()}</div>
       <div class="progress">
         <div class="progress-text"><span>الإنجاز</span><strong>${done} / ${ids.length}</strong></div>
         ${bar(done, ids.length)}
@@ -519,8 +569,10 @@
       <p class="hint">نسبة الإنجاز الكلية لكل شهر. اضغط على الشهر لفتحه.</p>
       <ul class="year">${rows}</ul>
       ${yearChart()}
+      <h2 class="section-title">الحفظ على حسابك</h2>
+      <div class="sync-card" id="syncBox">${syncBox()}</div>
       <h2 class="section-title">النسخ الاحتياطي</h2>
-      <p class="hint">البيانات محفوظة على هذا الجهاز فقط. لنقلها بين الهاتف واللابتوب: صدّر ملفًا هنا ثم استورده على الجهاز الآخر.</p>
+      <p class="hint">نسخة يدوية في ملف، كاحتياط إضافي: صدّر ملفًا هنا، وتقدر تستورده على أي جهاز.</p>
       <div class="row">
         <button type="button" class="btn primary" data-action="export">تصدير نسخة احتياطية</button>
         <button type="button" class="btn" data-action="import">استيراد نسخة احتياطية</button>
@@ -615,7 +667,7 @@
     ));
     if (!ok) return;
     ticks = incoming;
-    const saved = writeJson(TICKS_KEY, ticks);
+    const saved = saveTicks();
     render();
     toast(saved ? `تم الاستيراد: ${after} علامة` : 'تم الاستيراد لكن تعذّر الحفظ على هذا الجهاز');
   }
@@ -661,6 +713,8 @@
         writeJson(PREFS_KEY, prefs);
         applyTheme();
         return;
+      case 'sync-in': if (bridge.signIn) bridge.signIn(); return;
+      case 'sync-out': if (bridge.signOut) bridge.signOut(); return;
       case 'export': exportBackup(); return;
       case 'import': $('#importFile').click(); return;
       default: return;
